@@ -1,0 +1,497 @@
+/* ==========================================================================
+   FinOps 2.0 — Shell Layout, Liquid Glass Capsule & Surfaces
+   ========================================================================== */
+
+/* Brand Wordmark: FinOps. (Strictly JetBrains Mono) */
+.brand-mark {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-logo);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--text-primary);
+  user-select: none;
+}
+
+.brand-mark--sm {
+  font-size: 1.125rem;
+}
+
+.brand-mark--md {
+  font-size: 1.3125rem;
+}
+
+.brand-mark--lg {
+  font-size: 1.625rem;
+}
+
+.brand-mark__dot {
+  color: var(--accent-amber-dot);
+  margin-left: 0.02em;
+}
+
+/* App Shell Responsive Grid */
+.app-shell {
+  display: flex;
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--bg-canvas);
+}
+
+.app-shell__main-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* TopBar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-topbar);
+  padding-top: var(--safe-top);
+  background: var(--glass-bg-solid);
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  [data-reduced-effects='false'] .topbar {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    backdrop-filter: blur(16px) saturate(150%);
+  }
+}
+
+.topbar__inner {
+  height: var(--topbar-height);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.topbar__left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.topbar__context-tag {
+  display: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.icon-action-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  background: transparent;
+  transition:
+    background-color var(--duration-instant) var(--ease-standard),
+    color var(--duration-instant) var(--ease-standard),
+    transform var(--duration-instant) var(--ease-fluid);
+}
+
+.icon-action-btn:hover {
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+}
+
+.icon-action-btn:active {
+  transform: scale(0.94);
+}
+
+.icon-action-btn[data-active='true'] {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber-strong);
+  border: 1px solid var(--accent-amber-border);
+}
+
+/* Main Content Area */
+.app-content {
+  flex: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--mobile-scroll-clearance);
+}
+
+/* Smooth Area Entrance */
+.page-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  animation: stage-enter var(--duration-normal) var(--ease-fluid);
+}
+
+@keyframes stage-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-stage {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Mobile Floating Capsule — Liquid Glass-Inspired Navigation (5 Areas)
+   ========================================================================== */
+.mobile-dock-wrapper {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--dock-bottom-gap);
+  z-index: var(--z-dock);
+  padding: 0 var(--space-3);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.glass-dock {
+  pointer-events: auto;
+  position: relative;
+  width: min(100%, 440px);
+  height: var(--dock-height);
+  padding: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-solid);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-specular);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  isolation: isolate;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  [data-reduced-effects='false'] .glass-dock {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
+  }
+}
+
+/* Active index mapping without inline styles (CSP-clean) */
+.glass-dock[data-active-index='0'] {
+  --dock-index: 0;
+}
+.glass-dock[data-active-index='1'] {
+  --dock-index: 1;
+}
+.glass-dock[data-active-index='2'] {
+  --dock-index: 2;
+}
+.glass-dock[data-active-index='3'] {
+  --dock-index: 3;
+}
+.glass-dock[data-active-index='4'] {
+  --dock-index: 4;
+}
+
+/* Sliding Liquid Pill Indicator */
+.glass-dock__indicator {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 10px) / 5);
+  border-radius: var(--radius-pill);
+  background: var(--glass-pill-bg);
+  border: 1px solid var(--glass-pill-border);
+  box-shadow:
+    0 4px 12px hsla(215, 60%, 8%, 0.2),
+    inset 0 1px 0 hsla(0, 0%, 100%, 0.16);
+  transform: translate3d(calc(var(--dock-index, 0) * 100%), 0, 0);
+  transition: transform var(--duration-normal) var(--ease-spring);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.glass-dock__item {
+  position: relative;
+  z-index: 1;
+  min-height: 48px;
+  border-radius: var(--radius-pill);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 2px;
+  color: var(--glass-inactive-text);
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-instant) var(--ease-fluid);
+}
+
+.glass-dock__item:active {
+  transform: scale(0.93);
+}
+
+.glass-dock__item[aria-current='page'] {
+  color: var(--glass-pill-text);
+}
+
+.glass-dock__label {
+  font-size: 0.625rem; /* 10px crisp monospace for narrow 360px phones */
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 390px) {
+  .glass-dock__label {
+    font-size: var(--text-2xs);
+  }
+}
+
+.glass-dock__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-amber-dot);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--duration-fast) var(--ease-fluid),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.glass-dock__item[aria-current='page'] .glass-dock__dot {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ==========================================================================
+   Ergonomic Quick Action FAB ("Nova movimentação" — Mobile Thumb Zone)
+   ========================================================================== */
+.quick-fab {
+  position: fixed;
+  right: max(var(--space-4), calc(var(--safe-right) + var(--space-4)));
+  bottom: var(--fab-bottom-gap);
+  z-index: var(--z-fab);
+  height: 52px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--bg-interactive-primary);
+  color: var(--text-on-primary);
+  box-shadow: var(--shadow-fab);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-snug);
+  transition:
+    transform var(--duration-fast) var(--ease-spring),
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.quick-fab:hover {
+  background: var(--bg-interactive-primary-hover);
+}
+
+.quick-fab:active {
+  transform: scale(0.95);
+}
+
+.quick-fab__accent {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-amber-dot);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Desktop Persistent & Collapsible Sidebar (>= 1024px)
+   ========================================================================== */
+.desktop-sidebar {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .mobile-dock-wrapper,
+  .quick-fab,
+  .topbar__mobile-brand {
+    display: none;
+  }
+
+  .topbar__context-tag {
+    display: inline-flex;
+  }
+
+  .topbar__inner {
+    padding: 0 var(--space-8);
+  }
+
+  .app-content {
+    padding: var(--space-8) var(--space-8) var(--space-12);
+  }
+
+  .desktop-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    width: var(--sidebar-width-expanded);
+    flex-shrink: 0;
+    z-index: var(--z-sidebar);
+    background: var(--bg-surface-1);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-5) var(--space-3);
+    transition: width var(--duration-normal) var(--ease-fluid);
+  }
+
+  .desktop-sidebar[data-collapsed='true'] {
+    width: var(--sidebar-width-collapsed);
+  }
+
+  .desktop-sidebar__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 var(--space-2);
+    margin-bottom: var(--space-5);
+  }
+
+  .desktop-sidebar[data-collapsed='true'] .desktop-sidebar__header {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .desktop-sidebar__quick-action {
+    margin-bottom: var(--space-5);
+  }
+
+  .desktop-sidebar__quick-btn {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--bg-interactive-primary);
+    color: var(--text-on-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    box-shadow: var(--shadow-xs);
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      transform var(--duration-instant) var(--ease-fluid);
+  }
+
+  .desktop-sidebar[data-collapsed='true'] .desktop-sidebar__quick-btn {
+    padding: 0;
+  }
+
+  .desktop-sidebar__quick-btn:hover {
+    background: var(--bg-interactive-primary-hover);
+  }
+
+  .desktop-sidebar__quick-btn:active {
+    transform: scale(0.98);
+  }
+
+  .desktop-sidebar__nav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1;
+  }
+
+  .desktop-sidebar__link {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .desktop-sidebar[data-collapsed='true'] .desktop-sidebar__link {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .desktop-sidebar__link:hover {
+    background: var(--bg-surface-2);
+    color: var(--text-primary);
+  }
+
+  .desktop-sidebar__link[aria-current='page'] {
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  .desktop-sidebar__active-dot {
+    margin-left: auto;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-amber-dot);
+    flex-shrink: 0;
+  }
+
+  .desktop-sidebar__footer {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+}
