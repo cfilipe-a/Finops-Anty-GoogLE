@@ -1,5 +1,6 @@
 import type { CreditCard, CardPurchase, CardInstallment, CardInvoice, InvoicePayment, CardAdjustment } from '../models/card'
 import type { BusinessHistoryEvent } from '../models/history'
+import type { RefundRecord } from '../models/corrections'
 import type { FinanceLedgerState, LedgerOperationOutcome } from '../models/ledger'
 import { getCardInvoiceDates, getPurchaseInvoiceMonth } from '../calculations/cardInvoices'
 import { parseCalendarDate, parseYearMonth, addMonths } from '../primitives/calendar'
@@ -265,4 +266,54 @@ export function addCardAdjustment(state: FinanceLedgerState, input: AddCardAdjus
   const history = event(ctx, 'card_adjustment', adjustment.id, input.kind === 'refund_credit' ? 'refunded' : 'adjusted', adjustment.eventDate,
     `Ajuste "${description}" na fatura ${month.value}: ${formatCentsPtBR(amount.value)}.`, purchase?.id)
   return finish({ ...state, cardAdjustments: [...state.cardAdjustments, adjustment], historyEvents: [...state.historyEvents, history] }, adjustment, history)
+}
+
+export interface RegisterCardPurchaseRefundInput {
+  readonly purchaseId: string
+  readonly cardId: string
+  readonly invoiceMonth: string
+  readonly amountCents: number
+  readonly eventDate: string
+  readonly reason: string
+}
+
+/** Registers a genuine refund credited back to a card invoice, without a cash-account movement. */
+export function registerCardPurchaseRefund(
+  state: FinanceLedgerState,
+  input: RegisterCardPurchaseRefundInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<RefundRecord> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const purchase = state.cardPurchases.find((item) => item.id === input.purchaseId)
+  const card = state.cards.find((item) => item.id === input.cardId)
+  const month = parseYearMonth(input.invoiceMonth, 'invoiceMonth')
+  const date = parseCalendarDate(input.eventDate, 'eventDate')
+  const amount = toPositiveCents(input.amountCents, 'amountCents')
+  const reason = input.reason.trim()
+  const errors: DomainError[] = []
+  if (!purchase || purchase.lifecycleStatus !== 'active') errors.push(domainError('REFUND_TARGET_NOT_ACTIVE', 'Compra no cartão não encontrada ou inativa.', { field: 'purchaseId', entityType: 'card_purchase', entityId: input.purchaseId }))
+  if (!card || !purchase || purchase.cardId !== card.id) errors.push(domainError('CARD_ADJUSTMENT_PURCHASE_CARD_MISMATCH', 'Cartão informado não corresponde à compra.', { field: 'cardId', entityType: 'card_purchase', entityId: input.purchaseId }))
+  if (!month.ok) errors.push(...month.errors)
+  if (!date.ok) errors.push(...date.errors)
+  if (!amount.ok) errors.push(...amount.errors)
+  if (!reason) errors.push(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Informe o motivo do reembolso.', { field: 'reason' }))
+  if (errors.length || !purchase || !card || !month.ok || !date.ok || !amount.ok) return opErr(errors)
+  const previous = state.refunds.filter((item) => item.lifecycleStatus === 'active' && item.targetType === 'card_purchase' && item.targetId === purchase.id)
+  const refunded = previous.reduce((total, item) => total + item.amountCents, 0)
+  if (refunded + amount.value > purchase.totalAmountCents) {
+    return opErr(domainError('REFUND_EXCEEDS_ORIGINAL_AMOUNT', 'O total de reembolsos ultrapassa o valor original da compra.', {
+      field: 'amountCents', entityType: 'refund', entityId: purchase.id,
+      details: { alreadyRefundedCents: refunded, originalAmountCents: purchase.totalAmountCents, requestedCents: amount.value },
+    }))
+  }
+  const refund: RefundRecord = {
+    id: ctx.generateId('refund'), userId: ctx.actorId, targetType: 'card_purchase',
+    targetId: purchase.id, categoryId: purchase.categoryId, amountCents: amount.value,
+    eventDate: date.value, destination: { type: 'card_credit', cardId: card.id, invoiceMonth: month.value },
+    reason, lifecycleStatus: 'active', createdAt: ctx.nowIso, updatedAt: ctx.nowIso,
+  }
+  const history = event(ctx, 'refund', refund.id, 'refunded', refund.eventDate,
+    `Crédito de reembolso de ${formatCentsPtBR(refund.amountCents)} na fatura ${month.value} do cartão ${card.name}.`, purchase.id)
+  return finish({ ...state, refunds: [...state.refunds, refund], historyEvents: [...state.historyEvents, history] }, refund, history)
 }

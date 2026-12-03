@@ -88,7 +88,8 @@ export function calculateInvoiceSummary(
   )
   const charges = sumCents(adjustments.filter((item) => item.effect === 'increases_debt').map((item) => item.amountCents))
   if (!charges.ok) return charges
-  const credits = sumCents(adjustments.filter((item) => item.effect === 'reduces_debt').map((item) => item.amountCents))
+  const cardRefunds = state.refunds.filter((refund) => refund.lifecycleStatus === 'active' && refund.targetType === 'card_purchase' && refund.destination.type === 'card_credit' && refund.destination.cardId === cardId && refund.destination.invoiceMonth === month.value).map((refund) => refund.amountCents)
+  const credits = sumCents([...adjustments.filter((item) => item.effect === 'reduces_debt').map((item) => item.amountCents), ...cardRefunds])
   if (!credits.ok) return credits
   const gross = addCents(purchases.value, charges.value)
   if (!gross.ok) return gross
