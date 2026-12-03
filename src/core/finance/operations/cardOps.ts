@@ -446,3 +446,34 @@ export function archiveCreditCard(
   const history = event(ctx, 'card', current.id, 'archived', ctx.referenceToday, `Cartão "${current.name}" arquivado.${input.reason ? ' Motivo: ' + input.reason : ''}`)
   return finish({ ...state, cards: state.cards.map(item => item.id === current.id ? archived : item), historyEvents: [...state.historyEvents, history] }, archived, history)
 }
+
+
+export interface CancelCardPurchaseInput {
+  readonly purchaseId: string
+  readonly reason: string
+}
+
+/** Cancels an unpaid card purchase and all its installments without deleting history. */
+export function cancelCardPurchase(
+  state: FinanceLedgerState,
+  input: CancelCardPurchaseInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<CardPurchase> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const purchase = state.cardPurchases.find(item => item.id === input.purchaseId)
+  if (!purchase || purchase.lifecycleStatus !== 'active') return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Compra ativa no cartão não encontrada.', { entityType: 'card_purchase', entityId: input.purchaseId }))
+  if (!input.reason.trim()) return opErr(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Informe o motivo do cancelamento da compra.', { field: 'reason' }))
+  const installments = state.cardInstallments.filter(item => item.purchaseId === purchase.id && item.lifecycleStatus === 'active')
+  const invoiceMonths = new Set(installments.map(item => item.invoiceMonth))
+  const hasInvoicePayments = state.invoicePayments.some(item => item.cardId === purchase.cardId && invoiceMonths.has(item.invoiceMonth) && item.lifecycleStatus === 'active')
+  if (hasInvoicePayments) return opErr(domainError('TRANSACTION_HAS_SETTLEMENTS', 'A compra pertence a uma fatura que já recebeu pagamento. Registre um crédito/estorno na fatura em vez de cancelar a compra diretamente.', { entityType: 'card_purchase', entityId: purchase.id }))
+  const updated: CardPurchase = { ...purchase, lifecycleStatus: 'cancelled', cancelledAt: ctx.nowIso, updatedAt: ctx.nowIso }
+  const nextInstallments = state.cardInstallments.map(item =>
+    item.purchaseId === purchase.id && item.lifecycleStatus === 'active'
+      ? { ...item, lifecycleStatus: 'cancelled' as const, cancelledAt: ctx.nowIso, updatedAt: ctx.nowIso }
+      : item,
+  )
+  const ev = event(ctx, 'card_purchase', purchase.id, 'cancelled', ctx.referenceToday, 'Compra no cartão cancelada: ' + purchase.description + '. Motivo: ' + input.reason.trim())
+  return finish({ ...state, cardPurchases: state.cardPurchases.map(item => item.id === purchase.id ? updated : item), cardInstallments: nextInstallments, historyEvents: [...state.historyEvents, ev] }, updated, ev)
+}
