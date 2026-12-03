@@ -294,7 +294,7 @@ export function App() {
     const subtype = group === 'benefit' ? 'benefit' : group === 'vault' ? 'vault' :
       (['bank','digital','cash','manual'].includes(data.subtype) ? data.subtype : 'bank')
     const transition = executeAccountCommandForSession(financeSession, editingId
-      ? { type: 'update', input: { accountId: editingId, name: data.name, subtype: subtype as never, institution: data.institution, benefitRules: data.benefitRules } }
+      ? { type: 'update', input: { accountId: editingId, name: data.name, subtype: subtype as never, benefitType: data.benefitType, excludedFromAvailability: group !== 'operational', institution: data.institution, benefitRules: data.benefitRules } }
       : { type: 'create', input: {
           name: data.name, group, subtype: subtype as never,
           initialBalanceCents: data.initialBalanceCents, referenceDate: data.referenceDate,
