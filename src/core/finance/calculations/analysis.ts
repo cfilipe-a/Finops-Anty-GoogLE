@@ -13,8 +13,10 @@ export function computeMonthlyAnalysis(state: FinanceLedgerState, month: string)
   for (const income of state.incomes) {
     if (income.lifecycleStatus !== 'active') continue
     for (const receipt of income.receipts) {
-      if (receipt.reversedBySettlementId || receipt.date.slice(0, 7) !== month || receipt.source.type !== 'account') continue
-      const account = state.accounts.find(item => item.id === receipt.source.accountId)
+      if (receipt.reversedBySettlementId || receipt.date.slice(0, 7) !== month) continue
+      const source = receipt.source
+      if (source.type !== 'account') continue
+      const account = state.accounts.find(item => item.id === source.accountId)
       if (account && account.group !== 'benefit') incomeValues.push(receipt.amountCents)
     }
   }
@@ -23,7 +25,11 @@ export function computeMonthlyAnalysis(state: FinanceLedgerState, month: string)
     for (const payment of expense.payments) {
       if (payment.reversedBySettlementId || payment.date.slice(0, 7) !== month) continue
       expenseValues.push(payment.amountCents)
-      if (payment.source.type === 'account' && state.accounts.find(item => item.id === payment.source.accountId)?.group !== 'benefit') cashExpenseValues.push(payment.amountCents)
+      const source = payment.source
+      if (source.type === 'account') {
+        const account = state.accounts.find(item => item.id === source.accountId)
+        if (account && account.group !== 'benefit') cashExpenseValues.push(payment.amountCents)
+      }
       const values = grossByCategory.get(expense.categoryId ?? '') ?? []; values.push(payment.amountCents); grossByCategory.set(expense.categoryId ?? '', values)
     }
   }
@@ -43,13 +49,20 @@ export function computeMonthlyAnalysis(state: FinanceLedgerState, month: string)
   for (const refund of state.refunds) {
     if (refund.lifecycleStatus !== 'active' || refund.eventDate.slice(0, 7) !== month) continue
     refundValues.push(refund.amountCents)
-    if (refund.destination.type === 'account' && state.accounts.find(item => item.id === refund.destination.accountId)?.group !== 'benefit') cashRefundValues.push(refund.amountCents)
+    const destination = refund.destination
+    if (destination.type === 'account') {
+      const account = state.accounts.find(item => item.id === destination.accountId)
+      if (account && account.group !== 'benefit') cashRefundValues.push(refund.amountCents)
+    }
     const category = refund.targetType === 'expense' ? state.expenses.find(item => item.id === refund.targetId)?.categoryId : state.cardPurchases.find(item => item.id === refund.targetId)?.categoryId
     const values = refundsByCategory.get(category ?? '') ?? []; values.push(refund.amountCents); refundsByCategory.set(category ?? '', values)
   }
   for (const payment of state.invoicePayments) {
-    if (payment.lifecycleStatus !== 'active' || payment.paymentDate.slice(0, 7) !== month || payment.source.type !== 'account') continue
-    if (state.accounts.find(item => item.id === payment.source.accountId)?.group !== 'benefit') cashExpenseValues.push(payment.amountCents)
+    if (payment.lifecycleStatus !== 'active' || payment.paymentDate.slice(0, 7) !== month) continue
+    const source = payment.source
+    if (source.type !== 'account') continue
+    const account = state.accounts.find(item => item.id === source.accountId)
+    if (account && account.group !== 'benefit') cashExpenseValues.push(payment.amountCents)
   }
   const income = sumCents(incomeValues); if (!income.ok) return err(income.errors)
   const expenses = sumCents(expenseValues); if (!expenses.ok) return err(expenses.errors)
