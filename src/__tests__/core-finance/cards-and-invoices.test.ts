@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addInvoicePayment, calculateInvoiceSummary, computeAccountBalance,
   createAccount, createCreditCard, createCardPurchase, createEmptyLedgerState,
-  moveCardPurchaseToInvoiceMonth, registerCardPurchaseRefund,
+  moveCardPurchaseToInvoiceMonth, registerCardPurchaseRefund, recordInvoiceReconciliation, setInvoiceCycleStatus,
 } from '../../core/finance'
 import type { CalendarDate, IsoTimestamp, OperationContext } from '../../core/finance'
 function context(): OperationContext {
@@ -69,4 +69,19 @@ it('lança reembolso de compra como crédito na fatura e limita o total reembols
     amountCents: 8000, eventDate: '2026-12-16', reason: 'Tentativa acima do original',
   }, ctx)
   expect(excessive.ok).toBe(false)
+})
+
+it('registra divergência para revisão sem criar despesa e permite ajustar o ciclo da fatura', () => {
+  const ctx = context()
+  const card = value(createCreditCard(createEmptyLedgerState(), { name: 'Cartão', last4: '1234', closingDay: 10, dueDay: 20 }, ctx))
+  const reconciled = value(recordInvoiceReconciliation(card.nextState, {
+    cardId: card.result.id, invoiceMonth: '2026-12', discrepancyCents: -350,
+    note: 'Diferença identificada no extrato',
+  }, ctx))
+  expect(reconciled.nextState.expenses).toHaveLength(0)
+  expect(reconciled.result.reconciliationDiscrepancyCents).toBe(-350)
+  const closed = value(setInvoiceCycleStatus(reconciled.nextState, card.result.id, '2026-12', 'closed', ctx))
+  const summary = value(calculateInvoiceSummary(closed.nextState, card.result.id, '2026-12', '2026-12-08'))
+  expect(summary.value.cycleStatus).toBe('closed')
+  expect(summary.value.totalCents).toBe(0)
 })
