@@ -74,3 +74,23 @@ export function saveMonthlyBudget(state: FinanceLedgerState, input: SaveMonthlyB
   const budgets = existing ? state.budgets.map(item => item.id === existing.id ? budget : item) : [...state.budgets, budget]
   return finish({ ...state, budgets, historyEvents: [...state.historyEvents, ev] }, budget, ev)
 }
+
+
+export interface RemoveMonthlyBudgetInput {
+  readonly budgetId: string
+  readonly reason?: string
+}
+
+/** Removes a planning limit (not a financial transaction) and records the action in history. */
+export function removeMonthlyBudget(
+  state: FinanceLedgerState,
+  input: RemoveMonthlyBudgetInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<MonthlyBudget> {
+  const ctxError = contextError(ctx)
+  if (ctxError) return opErr(ctxError)
+  const current = state.budgets.find(item => item.id === input.budgetId)
+  if (!current) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Orçamento não encontrado.', { entityType: 'budget', entityId: input.budgetId }))
+  const ev = event(ctx, 'budget', current.id, 'archived', ctx.referenceToday, `Orçamento de ${current.month} removido do planejamento.`)
+  return finish({ ...state, budgets: state.budgets.filter(item => item.id !== current.id), historyEvents: [...state.historyEvents, ev] }, current, ev)
+}
