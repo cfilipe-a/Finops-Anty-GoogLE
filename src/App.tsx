@@ -25,6 +25,7 @@ import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspac
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
 import { projectLedgerToLegacyWorkspace } from './application/queries/projectLedgerToLegacyWorkspace'
 import { buildLedgerDashboardReadModel } from './application/queries/buildLedgerDashboardReadModel'
+import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
   cancelFinancialMovementForSession,
@@ -633,6 +634,7 @@ export function App() {
             key={detailBenefit?.id ?? 'closed-benefit-detail'}
             benefit={detailBenefit}
             transactions={activeWorkspace.transactions}
+            benefitActivity={detailBenefitId ? projectBenefitActivity(activeLedger, detailBenefitId) : []}
             privacyHidden={privacyHidden}
             defaultDate={defaultEventDate}
             onClose={() => setDetailBenefitId(null)}
