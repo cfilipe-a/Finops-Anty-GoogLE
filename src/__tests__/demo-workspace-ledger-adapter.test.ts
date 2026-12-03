@@ -46,7 +46,7 @@ describe('V0.1 demo workspace → definitive ledger adapter', () => {
     expect(ledger.incomes.some(item => item.id === 'demo-tx-5')).toBe(false)
     const benefitBalance = calculateBenefitBalance(ledger, 'demo-acc-benefit', '2026-12-02')
     expect(benefitBalance.ok).toBe(true)
-    if (benefitBalance.ok) expect(benefitBalance.value.currentBalanceCents).toBe(63750)
+    if (benefitBalance.ok) expect(benefitBalance.value.balanceCents).toBe(63750)
   })
 
   it('reconstructs a card installment series as one parent purchase with four installments', () => {
