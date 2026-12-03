@@ -15,7 +15,22 @@ import {
   type OperationContext,
   type BusinessHistoryEvent,
 } from '../../core/finance'
-import type { SaveTransactionPayload } from '../../app/sheets/FinancialKeypadSheet'
+
+export interface FinancialKeypadCommandInput {
+  readonly editingId?: string
+  readonly kind: 'expense' | 'income' | 'transfer' | 'card'
+  readonly title: string
+  readonly amountCents: number
+  readonly date: string
+  readonly category: string
+  readonly accountId?: string
+  readonly destinationAccountId?: string
+  readonly cardId?: string
+  readonly installments: number
+  readonly settlementMode: 'settled' | 'pending' | 'partial'
+  readonly partialCents: number
+  readonly notes?: string
+}
 
 function success(
   nextState: FinanceLedgerState,
@@ -39,7 +54,7 @@ function fail(
  */
 export function executeFinancialKeypadCommand(
   ledger: FinanceLedgerState,
-  payload: SaveTransactionPayload,
+  payload: FinancialKeypadCommandInput,
   ctx: OperationContext,
 ): LedgerOperationOutcome<FinanceLedgerState> {
   if (payload.kind === 'expense') {
