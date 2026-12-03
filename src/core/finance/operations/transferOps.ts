@@ -174,3 +174,37 @@ export function createTransfer(
 
   return opOk(nextState, transfer, [historyEvent])
 }
+
+
+export interface CancelTransferInput {
+  readonly transferId: string
+  readonly reason?: string
+}
+
+/** Cancels a transfer logically, retaining both account references and its history. */
+export function cancelTransfer(
+  state: FinanceLedgerState,
+  input: CancelTransferInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<TransferRecord> {
+  const context = validateOperationContext(ctx)
+  if (!context.ok) return opErr(context.errors)
+  const current = state.transfers.find(item => item.id === input.transferId)
+  if (!current) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Transferência não encontrada.', { entityType: 'transfer', entityId: input.transferId }))
+  if (current.lifecycleStatus !== 'active') return opErr(domainError('TRANSACTION_NOT_ACTIVE', 'Transferência não está ativa.', { entityType: 'transfer', entityId: current.id }))
+  const updated: TransferRecord = { ...current, lifecycleStatus: 'cancelled', updatedAt: ctx.nowIso }
+  const ev: BusinessHistoryEvent = {
+    id: ctx.generateId('hist'), userId: ctx.actorId, entityType: 'transfer',
+    entityId: current.id, action: 'cancelled', occurredAt: ctx.nowIso,
+    financialDate: ctx.referenceToday,
+    summary: 'Transferência cancelada. ' + (input.reason?.trim() || 'Cancelamento solicitado pela interface.'),
+    before: { lifecycleStatus: current.lifecycleStatus },
+    after: { lifecycleStatus: updated.lifecycleStatus },
+  }
+  const nextState = { ...state, transfers: state.transfers.map(item => item.id === current.id ? updated : item), historyEvents: [...state.historyEvents, ev] }
+  const integrity = validateLedgerIntegrity(nextState)
+  if (!integrity.ok) return opErr(integrity.errors)
+  const balances = computeConsolidatedBalances(nextState, ctx.referenceToday)
+  if (!balances.ok) return opErr(balances.errors)
+  return opOk(nextState, updated, [ev])
+}
