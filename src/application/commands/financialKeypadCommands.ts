@@ -9,6 +9,7 @@ import {
   opOk,
   updateExpense,
   updateIncome,
+  type DomainError,
   type FinanceLedgerState,
   type LedgerOperationOutcome,
   type OperationContext,
@@ -16,7 +17,7 @@ import {
 import type { SaveTransactionPayload } from '../../app/sheets/FinancialKeypadSheet'
 
 function fail(
-  errors: Parameters<typeof opErr<FinanceLedgerState>>[0],
+  errors: readonly DomainError[],
 ): LedgerOperationOutcome<FinanceLedgerState> {
   return opErr<FinanceLedgerState>(errors)
 }
