@@ -44,6 +44,7 @@ import {
   createExpense,
   addExpensePayment,
   type CreateAccountInput,
+  type IsoTimestamp,
 } from './core/finance'
 import type {
   AccountRecord,
@@ -81,7 +82,7 @@ export function App() {
   // Single in-memory source of truth: demo and user ledgers remain isolated.
   const [financeSession, setFinanceSession] = useState(() =>
     createFinanceSessionState({
-      createdAt: new Date().toISOString() as never,
+      createdAt: new Date().toISOString() as IsoTimestamp,
       demoWorkspace: undefined,
     }),
   )
