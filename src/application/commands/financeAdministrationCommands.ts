@@ -7,6 +7,8 @@ import {
 import {
   addBenefitCredit,
   addInvoicePayment,
+  archiveCreditCard,
+  updateCreditCard,
   adjustBenefitBalance,
   archiveAccount,
   closeBenefitCycle,
@@ -23,6 +25,8 @@ import {
   type ArchiveAccountInput,
   type AddBenefitCreditInput,
   type AddInvoicePaymentInput,
+  type ArchiveCreditCardInput,
+  type UpdateCreditCardInput,
   type AdjustBenefitBalanceInput,
   type CloseBenefitCycleInput,
   type CreateCreditCardInput,
@@ -73,12 +77,16 @@ export function executeCreditCardCommand(
   ledger: FinanceLedgerState,
   command:
     | { readonly type: 'create'; readonly input: CreateCreditCardInput }
-    | { readonly type: 'pay-invoice'; readonly input: AddInvoicePaymentInput },
+    | { readonly type: 'pay-invoice'; readonly input: AddInvoicePaymentInput }
+    | { readonly type: 'update'; readonly input: UpdateCreditCardInput }
+    | { readonly type: 'archive'; readonly input: ArchiveCreditCardInput },
   context: OperationContext,
 ): LedgerOperationOutcome<CreditCard | InvoicePayment> {
   switch (command.type) {
     case 'create': return createCreditCard(ledger, command.input, context)
     case 'pay-invoice': return addInvoicePayment(ledger, command.input, context)
+    case 'update': return updateCreditCard(ledger, command.input, context)
+    case 'archive': return archiveCreditCard(ledger, command.input, context)
   }
 }
 
