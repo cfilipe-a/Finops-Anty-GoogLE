@@ -17,6 +17,7 @@ import {
   createGoal,
   createOrganizationalReserve,
   createRecurrenceSeries,
+  updateRecurrenceSeries,
   releaseOrganizationalReserve,
   saveMonthlyBudget,
   updateAccount,
@@ -33,6 +34,7 @@ import {
   type CreateGoalInput,
   type CreateOrganizationalReserveInput,
   type CreateRecurrenceInput,
+  type UpdateRecurrenceInput,
   type ReleaseOrganizationalReserveInput,
   type SaveMonthlyBudgetInput,
   type UpdateAccountInput,
@@ -114,7 +116,8 @@ export function executePlanningCommand(
     | { readonly type: 'update-reserve'; readonly input: UpdateOrganizationalReserveInput }
     | { readonly type: 'release-reserve'; readonly input: ReleaseOrganizationalReserveInput }
     | { readonly type: 'save-budget'; readonly input: SaveMonthlyBudgetInput }
-    | { readonly type: 'create-recurrence'; readonly input: CreateRecurrenceInput },
+    | { readonly type: 'create-recurrence'; readonly input: CreateRecurrenceInput }
+    | { readonly type: 'update-recurrence'; readonly input: UpdateRecurrenceInput },
   context: OperationContext,
 ): LedgerOperationOutcome<Goal | OrganizationalReserve | MonthlyBudget | RecurrenceSeries> {
   switch (command.type) {
@@ -125,6 +128,7 @@ export function executePlanningCommand(
     case 'release-reserve': return releaseOrganizationalReserve(ledger, command.input, context)
     case 'save-budget': return saveMonthlyBudget(ledger, command.input, context)
     case 'create-recurrence': return createRecurrenceSeries(ledger, command.input, context)
+    case 'update-recurrence': return updateRecurrenceSeries(ledger, command.input, context)
   }
 }
 
