@@ -71,6 +71,11 @@ export function buildAccountsReadModel(
         selectedMonth,
         ...ledger.cardInstallments.filter((item) => item.cardId === card.id).map((item) => item.invoiceMonth),
         ...ledger.cardInvoices.filter((item) => item.cardId === card.id).map((item) => item.cycleMonth),
+        ...ledger.invoicePayments.filter((item) => item.cardId === card.id).map((item) => item.invoiceMonth),
+        ...ledger.cardAdjustments.filter((item) => item.cardId === card.id).map((item) => item.invoiceMonth),
+        ...ledger.refunds
+          .filter((item) => item.lifecycleStatus === 'active' && item.targetType === 'card_purchase' && item.destination.type === 'card_credit' && item.destination.cardId === card.id)
+          .map((item) => item.destination.type === 'card_credit' ? item.destination.invoiceMonth : selectedMonth),
       ])
       let totalDebtCents = 0
       for (const month of invoiceMonths) {

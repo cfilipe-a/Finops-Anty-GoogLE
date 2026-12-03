@@ -63,7 +63,7 @@ import { AnalysisScreen } from './modules/analysis/AnalysisScreen'
 import { HomeScreen } from './modules/overview/HomeScreen'
 import { PlanningScreen } from './modules/planning/PlanningScreen'
 import { TransactionsScreen } from './modules/transactions/TransactionsScreen'
-import { CALENDAR_PERIODS, formatBRL } from './utils/formatCurrency'
+import { CALENDAR_PERIODS } from './utils/formatCurrency'
 
 function readSystemPrefersDark(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) {
