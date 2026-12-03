@@ -411,7 +411,7 @@ export function App() {
       return
     }
     const transition = executePlanningCommandForSession(financeSession, editingId
-      ? { type: 'update-reserve', input: { reserveId: editingId, name: item.title, amountCents: item.amountCents } }
+      ? { type: 'update-reserve', input: { reserveId: editingId, name: item.title, amountCents: item.amountCents, accountId: item.accountId } }
       : { type: 'create-reserve', input: { name: item.title, amountCents: item.amountCents, accountId: item.accountId } },
       createOperationContext())
     if (commitTransition(transition)) setToastMessage(`Reserva "${item.title}" salva`)
