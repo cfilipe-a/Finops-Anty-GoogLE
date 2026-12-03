@@ -4,7 +4,7 @@ import {
   createEmptyLedgerState,
   type FinanceLedgerState,
   type IsoTimestamp,
-  type OperationContext,
+  type DomainError,
   type LedgerOperationOutcome,
 } from '../../core/finance'
 import { convertDemoWorkspaceToLedger } from '../adapters/demoWorkspaceToLedger'
@@ -22,7 +22,7 @@ export interface FinanceSessionInitialization {
 
 export type FinanceSessionTransition<TResult = void> =
   | { readonly ok: true; readonly state: FinanceSessionState; readonly result: TResult }
-  | { readonly ok: false; readonly state: FinanceSessionState; readonly errors: LedgerOperationOutcome<TResult> extends infer _ ? readonly import('../../core/finance').DomainError[] : never }
+  | { readonly ok: false; readonly state: FinanceSessionState; readonly errors: readonly DomainError[] }
 
 /**
  * Creates both isolated in-memory ledgers. Demo data is converted once at session
@@ -104,11 +104,3 @@ export function getActiveFinanceLedger(
   return state.mode === 'demo' ? state.demoLedger : state.userLedger
 }
 
-/** Creates an explicit context factory for application commands without using storage. */
-export function createSessionOperationContext(
-  input: Omit<OperationContext, 'generateId'> & {
-    readonly generateId: OperationContext['generateId']
-  },
-): OperationContext {
-  return input
-}
