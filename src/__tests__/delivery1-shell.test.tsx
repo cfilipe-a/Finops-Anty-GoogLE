@@ -3,126 +3,175 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 
-describe('FinOps 2.0 — Fase V0 em Branco Real com Design App Nativo', () => {
-  it('renderiza a barra Split Liquid Glass com as 5 abas e o botão circular (+)', () => {
-    render(<App />)
-
-    const mobileDock = screen.getByRole('navigation', {
-      name: /navegação principal mobile/i,
-    })
-    const tabs = within(mobileDock).getAllByRole('button')
-    expect(tabs).toHaveLength(5)
-    expect(tabs.map((btn) => btn.textContent)).toEqual([
-      'Início',
-      'Extrato',
-      'Contas',
-      'Plano',
-      'Análise',
-    ])
-
-    expect(
-      screen.getByRole('button', { name: /nova movimentação/i }),
-    ).toBeInTheDocument()
-  })
-
-  it('navega pelas 5 telas exibindo apenas estados vazios reais e zero valores monetários fictícios (R$)', async () => {
+describe('FinOps 2.0 — Fase V0.1 (Protótipo Visual Interativo em Memória)', () => {
+  it('inicia claramente identificado como Dados demonstrativos, navega nas 5 telas preenchidas e não usa persistência', async () => {
     const user = userEvent.setup()
-    const storageSpy = vi.spyOn(Storage.prototype, 'setItem')
+    const localSetSpy = vi.spyOn(Storage.prototype, 'setItem')
     render(<App />)
+
+    // Identificação clara do modo demonstrativo
+    expect(
+      screen.getByText(/dados demonstrativos · memória/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/saldo real consolidado/i)).toBeInTheDocument()
 
     const dock = screen.getByRole('navigation', {
       name: /navegação principal mobile/i,
     })
 
-    // 1. Início
-    expect(screen.getByText(/nenhum registro cadastrado/i)).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/R\$\s*\d/)
-
-    // 2. Extrato
+    // 2. Extrato preenchido
     await user.click(within(dock).getByRole('button', { name: /movimentações/i }))
-    expect(
-      screen.getByText(/histórico sem movimentações/i),
-    ).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/R\$\s*\d/)
+    expect(screen.getByRole('heading', { name: 'Extrato' })).toBeInTheDocument()
+    expect(screen.getByText(/salário mensal/i)).toBeInTheDocument()
 
-    // 3. Contas
+    // 3. Contas preenchido (cartões, contas, caixinhas e benefícios separados)
     await user.click(within(dock).getByRole('button', { name: /contas/i }))
-    expect(
-      screen.getByText(/nenhuma conta, cartão ou benefício/i),
-    ).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/R\$\s*\d/)
+    expect(screen.getByText(/cartões de crédito/i)).toBeInTheDocument()
+    expect(screen.getByText(/caixinhas reais/i)).toBeInTheDocument()
+    expect(screen.getByText(/benefícios \(va · vr · vt\)/i)).toBeInTheDocument()
 
-    // 4. Plano
+    // 4. Planejamento preenchido (projeção, metas, reservas, orçamentos)
     await user.click(within(dock).getByRole('button', { name: /planejamento/i }))
-    expect(
-      screen.getByText(/projeção indisponível sem dados reais/i),
-    ).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/R\$\s*\d/)
+    expect(screen.getByText(/evolução mês a mês/i)).toBeInTheDocument()
+    expect(screen.getByText(/reservas organizacionais/i)).toBeInTheDocument()
+    expect(screen.getByText(/orçamentos do mês/i)).toBeInTheDocument()
 
-    // 5. Análise
+    // 5. Análise preenchido (categorias e comparativos)
     await user.click(within(dock).getByRole('button', { name: /análise/i }))
-    expect(
-      screen.getByText(/sem dados suficientes para categorias/i),
-    ).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/R\$\s*\d/)
+    expect(screen.getByText(/gastos por categoria/i)).toBeInTheDocument()
 
-    expect(storageSpy).not.toHaveBeenCalled()
-    storageSpy.mockRestore()
+    expect(localSetSpy).not.toHaveBeenCalled()
+    expect(document.cookie).toBe('')
+    localSetSpy.mockRestore()
   })
 
-  it('abre o teclado numérico zerado (R$ 0,00), compõe centavos e informa que a Fase V0 não persiste registros', async () => {
+  it('separa estritamente Dados demonstrativos de Minha sessão, permitindo cadastrar, editar e excluir registros próprios em memória', async () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /nova movimentação/i }))
+    // Alternar para Minha sessão (deve estar 100% limpa, sem mistura com demo)
+    await user.click(
+      document.getElementById('banner-switch-mode-btn') as HTMLElement,
+    )
+    expect(
+      screen.getByText(/minha sessão \(temporária\) · memória/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/nenhum registro na sua sessão/i),
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/R\$\s*\d/)
 
-    const dialog = screen.getByRole('dialog', { name: /novo lançamento/i })
-    expect(within(dialog).getByText('R$ 0,00')).toHaveAttribute(
+    // 1. Cadastrar uma conta própria (R$ 1.000,00 = 100000 centavos)
+    await user.click(
+      document.getElementById('home-empty-new-account-btn') as HTMLElement,
+    )
+    const accDialog = screen.getByRole('dialog', {
+      name: /nova conta ou cartão/i,
+    })
+    await user.type(
+      within(accDialog).getByLabelText(/^nome$/i),
+      'Conta Pessoal Teste',
+    )
+    await user.type(
+      within(accDialog).getByLabelText(/^saldo inicial$/i),
+      '1.000,00',
+    )
+    await user.click(
+      within(accDialog).getByRole('button', { name: /adicionar à sessão/i }),
+    )
+
+    // Saldo real na Home atualiza imediatamente para R$ 1.000,00
+    expect(document.getElementById('home-real-balance')?.textContent).toBe(
+      '1.000,00',
+    )
+
+    // 2. Registrar uma despesa paga de R$ 250,00 no teclado financeiro
+    await user.click(screen.getByRole('button', { name: /nova movimentação/i }))
+    const txDialog = screen.getByRole('dialog', { name: /novo lançamento/i })
+    expect(within(txDialog).getByText('R$ 0,00')).toHaveAttribute(
       'data-empty',
       'true',
     )
-
-    const confirmDisabled = within(dialog).getByRole('button', {
-      name: /digite um valor para continuar/i,
-    })
-    expect(confirmDisabled).toBeDisabled()
-
-    await user.click(within(dialog).getByRole('button', { name: '2' }))
-    await user.click(within(dialog).getByRole('button', { name: '5' }))
-    await user.click(within(dialog).getByRole('button', { name: '00' }))
-
-    expect(within(dialog).getByText('R$ 25,00')).toHaveAttribute(
-      'data-empty',
-      'false',
+    await user.click(within(txDialog).getByRole('button', { name: '2' }))
+    await user.click(within(txDialog).getByRole('button', { name: '5' }))
+    await user.click(within(txDialog).getByRole('button', { name: '0' }))
+    await user.click(within(txDialog).getByRole('button', { name: '00' }))
+    await user.type(
+      within(txDialog).getByLabelText(/descrição do lançamento/i),
+      'Compra Supermercado',
     )
-
     await user.click(
-      within(dialog).getByRole('button', {
-        name: /testar despesa · R\$ 25,00/i,
+      within(txDialog).getByRole('button', {
+        name: /registrar despesa · R\$ 250,00/i,
       }),
     )
 
+    // Saldo real cai imediatamente para R$ 750,00
+    expect(document.getElementById('home-real-balance')?.textContent).toBe(
+      '750,00',
+    )
+
+    // 3. Ir ao Extrato, abrir o detalhe, editar e depois excluir
+    const dock = screen.getByRole('navigation', {
+      name: /navegação principal mobile/i,
+    })
+    await user.click(within(dock).getByRole('button', { name: /movimentações/i }))
+    await user.click(screen.getByText('Compra Supermercado'))
+
+    const detailDialog = screen.getByRole('dialog', {
+      name: /compra supermercado/i,
+    })
+    await user.click(
+      within(detailDialog).getByRole('button', { name: /excluir/i }),
+    )
+
+    // Ao excluir a despesa, voltamos para Início e saldo real volta a R$ 1.000,00
+    await user.click(within(dock).getByRole('button', { name: 'Início' }))
+    expect(document.getElementById('home-real-balance')?.textContent).toBe(
+      '1.000,00',
+    )
+
+    // 4. Botão Reiniciar limpa a sessão do usuário completamente
+    await user.click(document.getElementById('banner-reset-btn') as HTMLElement)
     expect(
-      within(dialog).getByText(/nenhum registro foi salvo/i),
+      screen.getByText(/nenhum registro na sua sessão/i),
     ).toBeInTheDocument()
   })
 
-  it('alterna entre Chassi Mobile e modo Desktop mantendo navegação acessível', async () => {
+  it('descarta qualquer alteração temporária ao recarregar/remontar a aplicação', async () => {
     const user = userEvent.setup()
+    const { unmount } = render(<App />)
+
+    // Alterna para Minha sessão e cadastra uma conta
+    await user.click(
+      document.getElementById('banner-switch-mode-btn') as HTMLElement,
+    )
+    await user.click(
+      document.getElementById('home-empty-new-account-btn') as HTMLElement,
+    )
+    const accDialog = screen.getByRole('dialog', {
+      name: /nova conta ou cartão/i,
+    })
+    await user.type(within(accDialog).getByLabelText(/^nome$/i), 'Conta Efêmera')
+    await user.click(
+      within(accDialog).getByRole('button', { name: /adicionar à sessão/i }),
+    )
+    expect(screen.getByText('Conta Efêmera')).toBeInTheDocument()
+
+    // Simula recarregamento completo da página
+    unmount()
     render(<App />)
 
-    const stage = document.querySelector('.studio-stage')
-    expect(stage).toHaveAttribute('data-viewport', 'phone')
-
+    // Volta ao estado inicial limpo (modo demonstrativo, e Minha sessão vazia)
+    expect(
+      screen.getByText(/dados demonstrativos · memória/i),
+    ).toBeInTheDocument()
     await user.click(
-      document.getElementById('studio-viewport-desktop') as HTMLElement,
+      document.getElementById('banner-switch-mode-btn') as HTMLElement,
     )
-    expect(stage).toHaveAttribute('data-viewport', 'desktop')
-
-    const desktopNav = screen.getByRole('navigation', {
-      name: /áreas do finops/i,
-    })
-    await user.click(within(desktopNav).getByRole('button', { name: /contas/i }))
-    expect(screen.getByRole('heading', { name: 'Contas' })).toBeInTheDocument()
+    expect(screen.queryByText('Conta Efêmera')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/nenhum registro na sua sessão/i),
+    ).toBeInTheDocument()
   })
 })

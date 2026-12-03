@@ -1,8 +1,19 @@
-import { Bell, Monitor, Moon, Sun } from 'lucide-react'
+import {
+  Bell,
+  CalendarClock,
+  Monitor,
+  Moon,
+  RotateCcw,
+  Sun,
+} from 'lucide-react'
 import { AdaptiveSheet } from '../../components/ui/AdaptiveSheet'
+import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { PrototypeNotice } from '../../components/ui/PrototypeNotice'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
+import type { CommitmentView } from '../../core/v01FinanceEngine'
+import type { WorkspaceMode } from '../../core/v01Types'
+import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 import type {
   ActiveSheetId,
   ResolvedTheme,
@@ -15,13 +26,18 @@ interface GlobalSheetsProps {
   themeMode: ThemeMode
   resolvedTheme: ResolvedTheme
   viewportMode: ViewportMode
+  workspaceMode: WorkspaceMode
   privacyHidden: boolean
   reducedEffects: boolean
+  commitments: readonly CommitmentView[]
   onClose: () => void
   onChangeThemeMode: (mode: ThemeMode) => void
   onChangeViewportMode: (mode: ViewportMode) => void
+  onChangeWorkspaceMode: (mode: WorkspaceMode) => void
+  onResetSession: () => void
   onTogglePrivacy: () => void
   onToggleReducedEffects: () => void
+  onSelectCommitment?: (commitment: CommitmentView) => void
 }
 
 const THEME_OPTIONS = [
@@ -35,13 +51,18 @@ export function GlobalSheets({
   themeMode,
   resolvedTheme,
   viewportMode,
+  workspaceMode,
   privacyHidden,
   reducedEffects,
+  commitments,
   onClose,
   onChangeThemeMode,
   onChangeViewportMode,
+  onChangeWorkspaceMode,
+  onResetSession,
   onTogglePrivacy,
   onToggleReducedEffects,
+  onSelectCommitment,
 }: GlobalSheetsProps) {
   return (
     <>
@@ -49,9 +70,44 @@ export function GlobalSheets({
         id="settings-sheet"
         open={activeSheet === 'settings'}
         title="Ajustes do App"
-        subtitle={`Aparência ativa: ${resolvedTheme === 'dark' ? 'Azul Profundo' : 'Claro'}`}
+        subtitle={`Fase V0.1 · ${workspaceMode === 'demo' ? 'Demonstrativo' : 'Minha sessão'} · ${resolvedTheme === 'dark' ? 'Escuro' : 'Claro'}`}
         onClose={onClose}
       >
+        <div className="settings-group">
+          <span className="settings-group__title">
+            Base de dados da sessão (100% em memória)
+          </span>
+          <SegmentedControl
+            id="workspace-mode-selector"
+            ariaLabel="Escolher conjunto de dados em memória"
+            options={[
+              { value: 'demo', label: 'Dados demonstrativos' },
+              { value: 'user', label: 'Minha sessão' },
+            ]}
+            value={workspaceMode}
+            onChange={onChangeWorkspaceMode}
+          />
+          <p className="field__hint">
+            Dados demonstrativos e seus registros próprios ficam isolados em
+            memória. Ao recarregar a página, tudo retorna ao estado inicial.
+          </p>
+
+          <Button
+            id="settings-reset-session-btn"
+            variant="secondary"
+            fullWidth
+            leadingIcon={<RotateCcw size={15} aria-hidden="true" />}
+            onClick={() => {
+              onResetSession()
+              onClose()
+            }}
+          >
+            {workspaceMode === 'demo'
+              ? 'Restaurar dados demonstrativos originais'
+              : 'Limpar todos os meus registros da sessão'}
+          </Button>
+        </div>
+
         <div className="settings-group">
           <span className="settings-group__title">Tema</span>
           <SegmentedControl
@@ -120,22 +176,60 @@ export function GlobalSheets({
           </div>
         </div>
 
-        <PrototypeNotice />
+        <PrototypeNotice
+          message="Protótipo visual interativo (Fase V0.1): zero persistência (sem Supabase, IndexedDB, localStorage, sessionStorage ou cookies). Recarregar reinicia a sessão."
+        />
       </AdaptiveSheet>
 
       <AdaptiveSheet
         id="notifications-sheet"
         open={activeSheet === 'notifications'}
         title="Notificações"
-        subtitle="Lembretes de compromissos e faturas"
+        subtitle="Compromissos próximos e vencimentos do mês selecionado"
         onClose={onClose}
       >
-        <EmptyState
-          id="notifications-empty-state"
-          icon={Bell}
-          title="Nenhuma notificação"
-          description="Alertas de vencimento (3 dias antes e no dia) e avisos de projeção aparecerão aqui quando houver registros reais cadastrados."
-        />
+        {commitments.length === 0 ? (
+          <EmptyState
+            id="notifications-empty-state"
+            icon={Bell}
+            title="Nenhuma notificação"
+            description="Nenhum vencimento ou compromisso pendente para este período."
+          />
+        ) : (
+          <div className="inset-group">
+            {commitments.map((cm) => (
+              <button
+                key={cm.id}
+                type="button"
+                className="inset-row"
+                onClick={() => {
+                  onClose()
+                  onSelectCommitment?.(cm)
+                }}
+              >
+                <span
+                  className={`inset-row__icon ${cm.isUrgent ? 'inset-row__icon--amber' : ''}`.trim()}
+                >
+                  <CalendarClock size={18} aria-hidden="true" />
+                </span>
+                <div className="inset-row__center">
+                  <span className="inset-row__title">{cm.title}</span>
+                  <span className="inset-row__sub">{cm.subtitle}</span>
+                </div>
+                <div className="inset-row__right">
+                  <span className="inset-row__amount">
+                    {formatBRL(cm.remainingCents, privacyHidden)}
+                  </span>
+                  <span
+                    className={`inset-row__tag ${cm.isUrgent ? 'inset-row__tag--urgent' : ''}`.trim()}
+                  >
+                    {formatShortDatePtBR(cm.date)}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </AdaptiveSheet>
     </>
   )

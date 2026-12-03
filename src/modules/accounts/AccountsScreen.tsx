@@ -1,101 +1,97 @@
-import { CreditCard, Lock, Plus, Sparkles, Wallet } from 'lucide-react'
-import type { FormEvent } from 'react'
+import {
+  CreditCard,
+  Layers,
+  Lock,
+  Pencil,
+  Plus,
+  Sparkles,
+  Wallet,
+} from 'lucide-react'
 import { useState } from 'react'
-import { AdaptiveSheet } from '../../components/ui/AdaptiveSheet'
+import type { AccountEntityKind } from '../../app/sheets/AccountFormSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { InputField, SelectField } from '../../components/ui/FormFields'
-import { PrototypeNotice } from '../../components/ui/PrototypeNotice'
-import { SegmentedControl } from '../../components/ui/SegmentedControl'
+import type {
+  ComputedAccount,
+  ComputedCard,
+  FinancialSummary,
+} from '../../core/v01FinanceEngine'
+import { formatMonthShort } from '../../core/v01FinanceEngine'
+import type { AccountRecord, CreditCardRecord } from '../../core/v01Types'
+import { formatBRL } from '../../utils/formatCurrency'
 
-type AccountSectionKey = 'summary' | 'checking' | 'vault' | 'card' | 'benefit'
-type NewEntityKind = 'checking' | 'vault' | 'card' | 'benefit'
+interface AccountsScreenProps {
+  selectedMonth: string
+  privacyHidden: boolean
+  summary: FinancialSummary
+  onOpenNewEntity: (kind: AccountEntityKind) => void
+  onEditAccount: (account: AccountRecord) => void
+  onSelectBenefit: (benefitId: string) => void
+  onEditCard: (card: CreditCardRecord) => void
+  onPayInvoice: (card: ComputedCard) => void
+}
 
-const SECTION_CHIPS: readonly { key: AccountSectionKey; label: string }[] = [
-  { key: 'summary', label: 'Visão geral' },
+type AccountFilterKey = 'summary' | 'checking' | 'vault' | 'card' | 'benefit'
+
+const SECTION_CHIPS: readonly { key: AccountFilterKey; label: string }[] = [
+  { key: 'summary', label: 'Resumo' },
   { key: 'checking', label: 'Contas' },
   { key: 'vault', label: 'Caixinhas' },
   { key: 'card', label: 'Cartões' },
   { key: 'benefit', label: 'Benefícios' },
 ]
 
-export function AccountsScreen() {
-  const [section, setSection] = useState<AccountSectionKey>('summary')
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const [entityKind, setEntityKind] = useState<NewEntityKind>('checking')
-  const [nameInput, setNameInput] = useState('')
-  const [submittedNotice, setSubmittedNotice] = useState(false)
+export function AccountsScreen({
+  selectedMonth,
+  privacyHidden,
+  summary,
+  onOpenNewEntity,
+  onEditAccount,
+  onSelectBenefit,
+  onEditCard,
+  onPayInvoice,
+}: AccountsScreenProps) {
+  const [section, setSection] = useState<AccountFilterKey>('summary')
 
-  const openSheetFor = (kind: NewEntityKind) => {
-    setEntityKind(kind)
-    setSubmittedNotice(false)
-    setSheetOpen(true)
-  }
+  const checkingAccounts: ComputedAccount[] = summary.accounts.filter(
+    (a) => !a.archived && a.group === 'checking',
+  )
+  const vaultAccounts: ComputedAccount[] = summary.accounts.filter(
+    (a) => !a.archived && a.group === 'vault',
+  )
+  const benefitAccounts: ComputedAccount[] = summary.accounts.filter(
+    (a) => !a.archived && a.group === 'benefit',
+  )
 
-  const handleVisualSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setSubmittedNotice(true)
-  }
+  const hasAnyItem =
+    checkingAccounts.length > 0 ||
+    vaultAccounts.length > 0 ||
+    summary.cards.length > 0 ||
+    benefitAccounts.length > 0
 
-  const emptyConfig = (() => {
-    switch (section) {
-      case 'vault':
-        return {
-          icon: Lock,
-          title: 'Nenhuma caixinha cadastrada',
-          description:
-            'Caixinhas representam dinheiro real fisicamente separado, sem causar dupla dedução com reservas organizacionais.',
-          cta: 'Nova caixinha',
-          kind: 'vault' as const,
-        }
-      case 'card':
-        return {
-          icon: CreditCard,
-          title: 'Nenhum cartão de crédito cadastrado',
-          description:
-            'Cartões são tratados em área própria porque representam dívida, ciclo de fechamento e limite — nunca dinheiro disponível.',
-          cta: 'Novo cartão',
-          kind: 'card' as const,
-        }
-      case 'benefit':
-        return {
-          icon: Sparkles,
-          title: 'Nenhum benefício cadastrado',
-          description:
-            'Saldos de VA, VR e equivalentes permanecem sempre separados da projeção financeira principal.',
-          cta: 'Novo benefício',
-          kind: 'benefit' as const,
-        }
-      case 'checking':
-        return {
-          icon: Wallet,
-          title: 'Nenhuma conta financeira cadastrada',
-          description:
-            'Cadastre contas bancárias, digitais, carteiras ou dinheiro em espécie quando a camada de persistência estiver habilitada.',
-          cta: 'Nova conta',
-          kind: 'checking' as const,
-        }
-      default:
-        return {
-          icon: Wallet,
-          title: 'Nenhuma conta, cartão ou benefício',
-          description:
-            'Seguindo o minimalismo adaptativo, grupos vazios não exibem cards nem totais artificiais no resumo.',
-          cta: 'Nova conta',
-          kind: 'checking' as const,
-        }
-    }
-  })()
+  const showChecking =
+    (section === 'summary' && checkingAccounts.length > 0) ||
+    section === 'checking'
+  const showVaults =
+    (section === 'summary' && vaultAccounts.length > 0) || section === 'vault'
+  const showCards =
+    (section === 'summary' && summary.cards.length > 0) || section === 'card'
+  const showBenefits =
+    (section === 'summary' && benefitAccounts.length > 0) ||
+    section === 'benefit'
 
   return (
     <div className="native-screen">
       <div className="wallet-snap-card__top">
         <h1 className="page-header__title">Contas</h1>
         <Button
+          id="accounts-new-btn"
           size="sm"
           variant="secondary"
           leadingIcon={<Plus size={15} aria-hidden="true" />}
-          onClick={() => openSheetFor('checking')}
+          onClick={() =>
+            onOpenNewEntity(section === 'summary' ? 'checking' : section)
+          }
         >
           Nova conta
         </Button>
@@ -115,107 +111,315 @@ export function AccountsScreen() {
         ))}
       </div>
 
-      <EmptyState
-        id={`empty-state-accounts-${section}`}
-        icon={emptyConfig.icon}
-        title={emptyConfig.title}
-        description={emptyConfig.description}
-        actions={
-          <Button
-            variant="primary"
-            leadingIcon={<Plus size={16} aria-hidden="true" />}
-            onClick={() => openSheetFor(emptyConfig.kind)}
-          >
-            {emptyConfig.cta}
-          </Button>
-        }
-      />
+      {/* Consolidated Top Summary (Only when real accounts exist) */}
+      {section === 'summary' &&
+      (checkingAccounts.length > 0 || vaultAccounts.length > 0) ? (
+        <div className="hero-wallet__subpills">
+          <div className="submetric-pill">
+            <span className="submetric-pill__top">
+              <span className="submetric-pill__dot submetric-pill__dot--emerald" />
+              Saldo real
+            </span>
+            <span className="submetric-pill__val">
+              {formatBRL(summary.realBalanceCents, privacyHidden)}
+            </span>
+          </div>
+          {summary.benefitsBalanceCents > 0 ? (
+            <div className="submetric-pill">
+              <span className="submetric-pill__top">
+                <span className="submetric-pill__dot submetric-pill__dot--amber" />
+                Benefícios (separados)
+              </span>
+              <span className="submetric-pill__val">
+                {formatBRL(summary.benefitsBalanceCents, privacyHidden)}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <AdaptiveSheet
-        id="new-account-sheet"
-        open={sheetOpen}
-        title="Nova conta ou cartão"
-        subtitle="Formulário visual da Fase V0 (sem gravação)"
-        onClose={() => setSheetOpen(false)}
-        footer={
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            type="submit"
-            form="new-account-visual-form"
-          >
-            Validar cadastro visual
-          </Button>
-        }
-      >
-        <SegmentedControl
-          id="account-kind-control"
-          ariaLabel="Natureza do cadastro"
-          options={[
-            { value: 'checking', label: 'Conta' },
-            { value: 'vault', label: 'Caixinha' },
-            { value: 'card', label: 'Cartão' },
-            { value: 'benefit', label: 'Benefício' },
-          ]}
-          value={entityKind}
-          onChange={(next) => {
-            setEntityKind(next)
-            setSubmittedNotice(false)
-          }}
+      {section === 'summary' && !hasAnyItem ? (
+        <EmptyState
+          id="empty-state-accounts-summary"
+          icon={Wallet}
+          title="Nenhuma conta, cartão ou benefício"
+          description="Seguindo o minimalismo adaptativo, grupos vazios não exibem cards nem totais artificiais no resumo."
+          actions={
+            <Button
+              variant="primary"
+              leadingIcon={<Plus size={16} aria-hidden="true" />}
+              onClick={() => onOpenNewEntity('checking')}
+            >
+              Nova conta
+            </Button>
+          }
         />
+      ) : null}
 
-        <form
-          id="new-account-visual-form"
-          className="settings-group"
-          onSubmit={handleVisualSubmit}
-          noValidate
-        >
-          <InputField
-            id="account-name-input"
-            label="Identificação"
-            placeholder="Nome da conta, cartão ou benefício"
-            value={nameInput}
-            onChange={(event) => {
-              setNameInput(event.target.value)
-              setSubmittedNotice(false)
-            }}
+      {/* Credit Cards Section (Debt & Limit — never operational cash balance) */}
+      {showCards ? (
+        summary.cards.length === 0 ? (
+          <EmptyState
+            id="empty-state-accounts-card"
+            icon={CreditCard}
+            title="Nenhum cartão de crédito cadastrado"
+            description="Cartões representam dívida, ciclo de fatura e limite informativo — separados do saldo em conta."
+            actions={
+              <Button
+                variant="primary"
+                leadingIcon={<Plus size={16} aria-hidden="true" />}
+                onClick={() => onOpenNewEntity('card')}
+              >
+                Novo cartão
+              </Button>
+            }
           />
+        ) : (
+          <section aria-label="Cartões de crédito">
+            <div className="section-head">
+              <h2 className="section-head__title">Cartões de crédito</h2>
+              <span className="inset-row__tag">Dívida e limite</span>
+            </div>
 
-          {entityKind === 'card' ? (
-            <SelectField
-              id="card-cycle-select"
-              label="Regra do ciclo"
-              options={[
-                { value: 'standard', label: 'Fechamento e vencimento mensais' },
-              ]}
-            />
-          ) : (
-            <SelectField
-              id="account-subtype-select"
-              label="Classificação"
-              options={
-                entityKind === 'benefit'
-                  ? [
-                      { value: 'va_vr', label: 'Vale Alimentação / Refeição (separado)' },
-                    ]
-                  : entityKind === 'vault'
-                    ? [{ value: 'vault_real', label: 'Dinheiro real separado' }]
-                    : [
-                        { value: 'bank', label: 'Conta bancária' },
-                        { value: 'digital', label: 'Conta digital / carteira' },
-                        { value: 'cash', label: 'Dinheiro em espécie' },
-                        { value: 'manual', label: 'Conta manual' },
-                      ]
-              }
-            />
-          )}
-        </form>
+            <div className="cards-stack">
+              {summary.cards.map((card) => (
+                <div key={card.id} className="credit-hero-card">
+                  <div className="wallet-snap-card__top">
+                    <div className="inline-row">
+                      <CreditCard size={18} color="#FBBF24" aria-hidden="true" />
+                      <strong>{`${card.name} ••${card.last4}`}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="workspace-mini-btn"
+                      onClick={() => onEditCard(card)}
+                      aria-label={`Editar ${card.name}`}
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                      <span>Editar</span>
+                    </button>
+                  </div>
 
-        {submittedNotice ? (
-          <PrototypeNotice message="Protótipo visual (Fase V0): nenhuma conta ou saldo foi persistido." />
-        ) : null}
-      </AdaptiveSheet>
+                  <div className="wallet-snap-card__top">
+                    <div>
+                      <span className="inset-row__tag">
+                        {`Fatura ${formatMonthShort(selectedMonth)} · Fecha ${card.closingDay} · Vence ${card.dueDay}`}
+                      </span>
+                      <div className="wallet-snap-card__val">
+                        {formatBRL(
+                          card.currentInvoice.remainingCents,
+                          privacyHidden,
+                        )}
+                      </div>
+                      {card.currentInvoice.paidCents > 0 ? (
+                        <span className="inset-row__tag">
+                          {`Pago: ${formatBRL(card.currentInvoice.paidCents, privacyHidden)} de ${formatBRL(card.currentInvoice.totalCents, privacyHidden)}`}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {card.currentInvoice.remainingCents > 0 ? (
+                      <Button
+                        id={`pay-invoice-btn-${card.id}`}
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onPayInvoice(card)}
+                      >
+                        Pagar fatura
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <progress
+                    className="native-progress"
+                    value={card.utilizationPct}
+                    max={100}
+                    aria-label={`Utilização do limite de ${card.name}`}
+                  />
+
+                  <div className="credit-hero-card__meta">
+                    <span>
+                      {`Disponível: ${formatBRL(card.availableLimitCents, privacyHidden)}`}
+                    </span>
+                    <span>
+                      {`Limite: ${formatBRL(card.limitCents, privacyHidden)}`}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      ) : null}
+
+      {/* Checking & Vaults */}
+      {showChecking || showVaults ? (
+        <div className="responsive-two-col">
+          {showChecking ? (
+            checkingAccounts.length === 0 ? (
+              <EmptyState
+                id="empty-state-accounts-checking"
+                icon={Wallet}
+                title="Nenhuma conta financeira cadastrada"
+                description="Adicione contas bancárias, digitais, dinheiro ou contas manuais."
+                actions={
+                  <Button
+                    variant="primary"
+                    leadingIcon={<Plus size={16} aria-hidden="true" />}
+                    onClick={() => onOpenNewEntity('checking')}
+                  >
+                    Nova conta
+                  </Button>
+                }
+              />
+            ) : (
+              <section aria-label="Contas financeiras">
+                <div className="section-head">
+                  <h2 className="section-head__title">Contas financeiras</h2>
+                </div>
+                <div className="inset-group">
+                  {checkingAccounts.map((acc) => (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      className="inset-row"
+                      onClick={() => onEditAccount(acc)}
+                    >
+                      <span className="inset-row__icon">
+                        <Wallet size={18} aria-hidden="true" />
+                      </span>
+                      <div className="inset-row__center">
+                        <span className="inset-row__title">{acc.name}</span>
+                        <span className="inset-row__sub">{acc.institution}</span>
+                      </div>
+                      <div className="inset-row__right">
+                        <span
+                          className={`inset-row__amount ${acc.currentBalanceCents < 0 ? 'inset-row__amount--negative' : ''}`.trim()}
+                        >
+                          {formatBRL(acc.currentBalanceCents, privacyHidden)}
+                        </span>
+                        <span className="inset-row__tag">Editar</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )
+          ) : null}
+
+          {showVaults ? (
+            vaultAccounts.length === 0 ? (
+              <EmptyState
+                id="empty-state-accounts-vault"
+                icon={Lock}
+                title="Nenhuma caixinha cadastrada"
+                description="Caixinhas guardam dinheiro real separado, sem duplicar dedução de reservas organizacionais."
+                actions={
+                  <Button
+                    variant="primary"
+                    leadingIcon={<Plus size={16} aria-hidden="true" />}
+                    onClick={() => onOpenNewEntity('vault')}
+                  >
+                    Nova caixinha
+                  </Button>
+                }
+              />
+            ) : (
+              <section aria-label="Caixinhas reais">
+                <div className="section-head">
+                  <h2 className="section-head__title">Caixinhas reais</h2>
+                </div>
+                <div className="inset-group">
+                  {vaultAccounts.map((acc) => (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      className="inset-row"
+                      onClick={() => onEditAccount(acc)}
+                    >
+                      <span className="inset-row__icon inset-row__icon--amber">
+                        <Lock size={18} aria-hidden="true" />
+                      </span>
+                      <div className="inset-row__center">
+                        <span className="inset-row__title">{acc.name}</span>
+                        <span className="inset-row__sub">{acc.institution}</span>
+                      </div>
+                      <div className="inset-row__right">
+                        <span className="inset-row__amount">
+                          {formatBRL(acc.currentBalanceCents, privacyHidden)}
+                        </span>
+                        <span className="inset-row__tag">Separada</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Benefits Section (Always Separated from Main Projection) */}
+      {showBenefits ? (
+        benefitAccounts.length === 0 ? (
+          <EmptyState
+            id="empty-state-accounts-benefit"
+            icon={Sparkles}
+            title="Nenhum benefício cadastrado"
+            description="VA, VR e VT permanecem separados das contas bancárias, dos cartões e da projeção principal."
+            actions={
+              <Button
+                variant="primary"
+                leadingIcon={<Plus size={16} aria-hidden="true" />}
+                onClick={() => onOpenNewEntity('benefit')}
+              >
+                Novo benefício
+              </Button>
+            }
+          />
+        ) : (
+          <section aria-label="Benefícios">
+            <div className="section-head">
+              <h2 className="section-head__title">Benefícios (VA · VR · VT)</h2>
+              <span className="inset-row__tag">Fora do saldo bancário</span>
+            </div>
+            <div className="inset-group">
+              {benefitAccounts.map((acc) => (
+                <button
+                  key={acc.id}
+                  id={`accounts-benefit-row-${acc.id}`}
+                  type="button"
+                  className="inset-row"
+                  onClick={() => onSelectBenefit(acc.id)}
+                >
+                  <span className="inset-row__icon inset-row__icon--income">
+                    <Sparkles size={18} aria-hidden="true" />
+                  </span>
+                  <div className="inset-row__center">
+                    <span className="inline-row">
+                      <span className="benefit-type-tag">
+                        {acc.benefitType ?? 'VA'}
+                      </span>
+                      <span className="inset-row__title">{acc.name}</span>
+                    </span>
+                    <span className="inset-row__sub">
+                      {acc.benefitRules?.usageNote ?? acc.institution}
+                    </span>
+                  </div>
+                  <div className="inset-row__right">
+                    <span className="inset-row__amount">
+                      {formatBRL(acc.currentBalanceCents, privacyHidden)}
+                    </span>
+                    <span className="inset-row__tag">
+                      <Layers size={11} aria-hidden="true" /> Disponível
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )
+      ) : null}
     </div>
   )
 }

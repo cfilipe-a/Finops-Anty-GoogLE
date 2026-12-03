@@ -1,10 +1,11 @@
 import {
   BatteryFull,
   Bell,
+  CheckCircle2,
   Eye,
   EyeOff,
-  Info,
   Lock,
+  RotateCcw,
   Settings2,
   Signal,
   Wifi,
@@ -12,6 +13,7 @@ import {
 import type { ReactNode } from 'react'
 import { useRef } from 'react'
 import { BrandMark } from '../../components/ui/BrandMark'
+import type { WorkspaceMode } from '../../core/v01Types'
 import type {
   ActiveSheetId,
   AreaId,
@@ -28,6 +30,8 @@ interface AppShellProps {
   activeArea: AreaId
   viewportMode: ViewportMode
   resolvedTheme: ResolvedTheme
+  workspaceMode: WorkspaceMode
+  hasUrgentNotifications: boolean
   sidebarCollapsed: boolean
   privacyHidden: boolean
   backgroundShieldActive: boolean
@@ -35,6 +39,8 @@ interface AppShellProps {
   onSelectArea: (area: AreaId) => void
   onChangeViewport: (mode: ViewportMode) => void
   onChangeTheme: (mode: ThemeMode) => void
+  onChangeWorkspaceMode: (mode: WorkspaceMode) => void
+  onResetSession: () => void
   onToggleSidebar: () => void
   onTogglePrivacy: () => void
   onOpenQuickTx: () => void
@@ -47,6 +53,8 @@ export function AppShell({
   activeArea,
   viewportMode,
   resolvedTheme,
+  workspaceMode,
+  hasUrgentNotifications,
   sidebarCollapsed,
   privacyHidden,
   backgroundShieldActive,
@@ -54,6 +62,8 @@ export function AppShell({
   onSelectArea,
   onChangeViewport,
   onChangeTheme,
+  onChangeWorkspaceMode,
+  onResetSession,
   onToggleSidebar,
   onTogglePrivacy,
   onOpenQuickTx,
@@ -77,8 +87,11 @@ export function AppShell({
     <StudioToolbar
       viewportMode={viewportMode}
       resolvedTheme={resolvedTheme}
+      workspaceMode={workspaceMode}
       onChangeViewport={onChangeViewport}
       onChangeTheme={onChangeTheme}
+      onChangeWorkspaceMode={onChangeWorkspaceMode}
+      onResetSession={onResetSession}
     />
   )
 
@@ -162,6 +175,9 @@ export function AppShell({
                   onClick={() => onOpenSheet('notifications')}
                 >
                   <Bell size={18} strokeWidth={2} aria-hidden="true" />
+                  {hasUrgentNotifications ? (
+                    <span className="notif-dot" aria-hidden="true" />
+                  ) : null}
                 </button>
 
                 <button
@@ -179,7 +195,7 @@ export function AppShell({
 
           {toastMessage ? (
             <div className="native-toast" role="status">
-              <Info size={17} color="#FBBF24" aria-hidden="true" />
+              <CheckCircle2 size={17} color="#34D399" aria-hidden="true" />
               <span>{toastMessage}</span>
             </div>
           ) : null}
@@ -190,6 +206,54 @@ export function AppShell({
             className="phone-scroll-area"
             tabIndex={-1}
           >
+            {/* Unmistakable Workspace Separation Indicator (Demo vs User Temporary Session) */}
+            <div
+              id="workspace-mode-banner"
+              className={`workspace-banner ${workspaceMode === 'demo' ? 'workspace-banner--demo' : ''}`.trim()}
+              role="region"
+              aria-label="Modo de dados ativo"
+            >
+              <span className="workspace-banner__left">
+                <span
+                  className={`workspace-banner__dot ${workspaceMode === 'user' ? 'workspace-banner__dot--user' : ''}`.trim()}
+                  aria-hidden="true"
+                />
+                <span>
+                  {workspaceMode === 'demo'
+                    ? 'Dados demonstrativos · Memória'
+                    : 'Minha sessão (temporária) · Memória'}
+                </span>
+              </span>
+
+              <div className="workspace-banner__actions">
+                <button
+                  id="banner-switch-mode-btn"
+                  type="button"
+                  className="workspace-mini-btn"
+                  onClick={() =>
+                    onChangeWorkspaceMode(
+                      workspaceMode === 'demo' ? 'user' : 'demo',
+                    )
+                  }
+                >
+                  {workspaceMode === 'demo'
+                    ? 'Usar minha sessão'
+                    : 'Ver demonstrativos'}
+                </button>
+                <button
+                  id="banner-reset-btn"
+                  type="button"
+                  className="workspace-mini-btn"
+                  onClick={onResetSession}
+                  aria-label="Reiniciar dados da sessão"
+                  title="Reiniciar dados da sessão"
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>Reiniciar</span>
+                </button>
+              </div>
+            </div>
+
             {children}
           </main>
         </div>

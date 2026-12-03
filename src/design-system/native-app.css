@@ -1041,6 +1041,321 @@
   background: var(--bg-surface-3);
 }
 
+/* ==========================================================================
+   V0.1 Interactive Session Mode Strip, Native Progress & Action Controls
+   ========================================================================== */
+.workspace-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-1);
+  font-size: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.workspace-banner--demo {
+  background: var(--accent-amber-soft);
+  border-color: var(--accent-amber-border);
+}
+
+.workspace-banner__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.workspace-banner__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-amber-dot);
+  flex-shrink: 0;
+}
+
+.workspace-banner__dot--user {
+  background: var(--status-info);
+}
+
+.workspace-banner__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace-mini-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.workspace-mini-btn:hover {
+  background: var(--bg-surface-2);
+}
+
+.workspace-mini-btn:active {
+  transform: scale(0.95);
+}
+
+/* Accessible Native <progress> for exact 0-100% precision without inline styles */
+.native-progress {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-3);
+  overflow: hidden;
+  display: block;
+}
+
+.native-progress::-webkit-progress-bar {
+  background: var(--bg-surface-3);
+  border-radius: var(--radius-pill);
+}
+
+.native-progress::-webkit-progress-value {
+  background: var(--accent-amber-dot);
+  border-radius: var(--radius-pill);
+  transition: width var(--duration-normal) var(--ease-fluid);
+}
+
+.native-progress::-moz-progress-bar {
+  background: var(--accent-amber-dot);
+  border-radius: var(--radius-pill);
+}
+
+.native-progress--positive::-webkit-progress-value {
+  background: var(--status-positive);
+}
+.native-progress--positive::-moz-progress-bar {
+  background: var(--status-positive);
+}
+
+.native-progress--negative::-webkit-progress-value {
+  background: var(--status-negative);
+}
+.native-progress--negative::-moz-progress-bar {
+  background: var(--status-negative);
+}
+
+.inset-row__amount--negative {
+  color: var(--status-negative);
+}
+
+.inset-row__icon--negative {
+  background: var(--status-negative-soft);
+  color: var(--status-negative);
+}
+
+.detail-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.detail-kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8125rem;
+}
+
+.detail-kv-row__label {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.detail-kv-row__val {
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: right;
+  min-width: 0;
+}
+
+.sheet-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.btn--danger {
+  background: var(--status-negative-soft);
+  color: var(--status-negative);
+  border: 1px solid hsla(0, 72%, 50%, 0.25);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: hsla(0, 72%, 50%, 0.18);
+}
+
+.evolution-bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+  padding-top: 8px;
+}
+
+.evolution-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.evolution-col__label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.evolution-col__values {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.projection-chart-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+.negative-alert-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--status-negative-soft);
+  color: var(--status-negative);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Currency Input Prefix (R$ / -R$) */
+.field__currency-prefix {
+  position: absolute;
+  left: 14px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  pointer-events: none;
+  user-select: none;
+}
+
+.field__currency-prefix--negative {
+  color: var(--status-negative);
+}
+
+.field__input--currency {
+  padding-left: 2.9rem;
+  font-weight: 700;
+}
+
+.field__input--currency-neg {
+  padding-left: 3.4rem;
+}
+
+/* Home Compact Benefits Section (VA / VR / VT) */
+.benefits-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.benefit-pill-card {
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs), var(--surface-highlight);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-instant) var(--ease-fluid);
+}
+
+.benefit-pill-card:hover {
+  background: var(--bg-surface-2);
+}
+
+.benefit-pill-card:active {
+  transform: scale(0.98);
+}
+
+.benefit-pill-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.benefit-type-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--status-positive-soft);
+  color: var(--status-positive);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.benefit-pill-card__name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.benefit-pill-card__val {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.benefit-hero-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 /* Toast Feedback Banner */
 .native-toast {
   position: absolute;
@@ -1433,6 +1748,11 @@
 
   .studio-stage[data-viewport='desktop'] .wallet-snap-card__val {
     font-size: 1.3125rem;
+  }
+
+  .studio-stage[data-viewport='desktop'] .benefits-compact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
   }
 
   .studio-stage[data-viewport='desktop'] .chips-strip {
