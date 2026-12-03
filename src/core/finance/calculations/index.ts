@@ -1,5 +1,8 @@
 export * from './balances'
 export * from './cardInvoices'
-
 export * from './benefits'
 export * from './loans'
+export * from './recurrenceEngine'
+export * from './projections'
+export * from './planning'
+export * from './analysis'
