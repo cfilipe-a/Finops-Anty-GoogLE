@@ -67,6 +67,7 @@ export interface UpdateAccountInput {
   readonly accountId: string
   readonly name?: string
   readonly subtype?: AccountSubtype
+  readonly benefitType?: BenefitType
   readonly excludedFromAvailability?: boolean
   readonly institution?: string | null
   readonly description?: string | null
