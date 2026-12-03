@@ -16,6 +16,7 @@ import {
   cancelExpense as importCancelExpense,
   cancelIncome as importCancelIncome,
   createTransfer,
+  updateTransfer,
   updateExpense,
   updateIncome,
   type DomainError,
@@ -150,19 +151,25 @@ export function executeFinancialKeypadCommand(
   }
 
   if (payload.kind === 'transfer') {
-    if (payload.editingId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'A edição de transferências será habilitada após a operação de atualização específica no Core.' }])
-    }
     if (!payload.accountId || !payload.destinationAccountId) {
       return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione as contas de origem e destino da transferência.' }])
     }
-    const created = createTransfer(ledger, {
-      originAccountId: payload.accountId,
-      destinationAccountId: payload.destinationAccountId,
-      amountCents: payload.amountCents,
-      eventDate: payload.date,
-      description: payload.title,
-    }, ctx)
+    const created = payload.editingId
+      ? updateTransfer(ledger, {
+          transferId: payload.editingId,
+          originAccountId: payload.accountId,
+          destinationAccountId: payload.destinationAccountId,
+          amountCents: payload.amountCents,
+          eventDate: payload.date,
+          description: payload.title,
+        }, ctx)
+      : createTransfer(ledger, {
+          originAccountId: payload.accountId,
+          destinationAccountId: payload.destinationAccountId,
+          amountCents: payload.amountCents,
+          eventDate: payload.date,
+          description: payload.title,
+        }, ctx)
     return created.ok ? success(created.nextState, created.historyEvents) : fail(created.errors)
   }
 
