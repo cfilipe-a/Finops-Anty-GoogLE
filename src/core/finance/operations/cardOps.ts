@@ -471,7 +471,7 @@ export function cancelCardPurchase(
   const updated: CardPurchase = { ...purchase, lifecycleStatus: 'cancelled', cancelledAt: ctx.nowIso, updatedAt: ctx.nowIso }
   const nextInstallments = state.cardInstallments.map(item =>
     item.purchaseId === purchase.id && item.lifecycleStatus === 'active'
-      ? { ...item, lifecycleStatus: 'cancelled' as const, cancelledAt: ctx.nowIso, updatedAt: ctx.nowIso }
+      ? { ...item, lifecycleStatus: 'cancelled' as const, updatedAt: ctx.nowIso }
       : item,
   )
   const ev = event(ctx, 'card_purchase', purchase.id, 'cancelled', ctx.referenceToday, 'Compra no cartão cancelada: ' + purchase.description + '. Motivo: ' + input.reason.trim())
