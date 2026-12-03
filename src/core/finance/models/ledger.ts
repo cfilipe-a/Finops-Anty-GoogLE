@@ -1,5 +1,5 @@
 import type { OperationOutcome } from '../primitives/result'
-import type { Account, BenefitLedgerEntry } from './account'
+import type { Account, BenefitCycleClosure, BenefitLedgerEntry } from './account'
 import type {
   CardAdjustment,
   CardInstallment,
@@ -33,6 +33,7 @@ export interface FinanceLedgerState {
   readonly schemaVersion: typeof FINANCE_LEDGER_SCHEMA_VERSION
   readonly accounts: readonly Account[]
   readonly benefitEntries: readonly BenefitLedgerEntry[]
+  readonly benefitCycleClosures: readonly BenefitCycleClosure[]
   readonly expenses: readonly ExpenseRecord[]
   readonly incomes: readonly IncomeRecord[]
   readonly transfers: readonly TransferRecord[]
@@ -68,6 +69,7 @@ export function createEmptyLedgerState(): FinanceLedgerState {
     schemaVersion: FINANCE_LEDGER_SCHEMA_VERSION,
     accounts: [],
     benefitEntries: [],
+    benefitCycleClosures: [],
     expenses: [],
     incomes: [],
     transfers: [],

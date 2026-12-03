@@ -9,7 +9,7 @@ import type {
   SettlementEntry,
   SettlementSource,
 } from '../models/transaction'
-import { parseCalendarDate } from '../primitives/calendar'
+import { getYearMonth, parseCalendarDate } from '../primitives/calendar'
 import {
   formatCentsPtBR,
   subtractCents,
@@ -91,6 +91,7 @@ function validateCashAccount(
   account: Account | undefined,
   date: string,
   field: string,
+  allowBenefit = false,
 ): readonly DomainError[] {
   if (!account) {
     return [
@@ -110,7 +111,7 @@ function validateCashAccount(
       ),
     ]
   }
-  if (account.group === 'benefit') {
+  if (account.group === 'benefit' && !allowBenefit) {
     return [
       domainError(
         'ACCOUNT_INVALID_GROUP_FOR_OPERATION',
@@ -140,6 +141,7 @@ function validateExpectedAccount(
   state: FinanceLedgerState,
   accountId: string | undefined,
   field: string,
+  allowBenefit = false,
 ): readonly DomainError[] {
   if (!accountId) return []
   const account = state.accounts.find((item) => item.id === accountId)
@@ -161,7 +163,7 @@ function validateExpectedAccount(
       ),
     ]
   }
-  if (account.group === 'benefit') {
+  if (account.group === 'benefit' && !allowBenefit) {
     return [
       domainError(
         'ACCOUNT_INVALID_GROUP_FOR_OPERATION',
@@ -207,7 +209,7 @@ export function createExpense(
   if (!eventDate.ok) errors.push(...eventDate.errors)
   const dueDate = input.dueDate ? parseCalendarDate(input.dueDate, 'dueDate') : null
   if (dueDate && !dueDate.ok) errors.push(...dueDate.errors)
-  errors.push(...validateExpectedAccount(state, input.expectedAccountId, 'expectedAccountId'))
+  errors.push(...validateExpectedAccount(state, input.expectedAccountId, 'expectedAccountId', true))
 
   if (errors.length || !amount.ok || !eventDate.ok || (dueDate && !dueDate.ok)) {
     return opErr(errors)
@@ -323,11 +325,14 @@ function addSettlement(
 
   if (input.source.type === 'account' && date.ok) {
     const sourceAccountId = input.source.accountId
-    errors.push(...validateCashAccount(
-      state.accounts.find((account) => account.id === sourceAccountId),
-      date.value,
-      'source.accountId',
-    ))
+    const sourceAccount = state.accounts.find((account) => account.id === sourceAccountId)
+    errors.push(...validateCashAccount(sourceAccount, date.value, 'source.accountId', kind === 'expense'))
+    if (kind === 'expense' && sourceAccount?.group === 'benefit') {
+      const cycleMonth = getYearMonth(date.value)
+      if (state.benefitCycleClosures.some((closure) => closure.benefitAccountId === sourceAccount.id && closure.cycleMonth === cycleMonth)) {
+        errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'O ciclo deste benefício já foi fechado e não aceita novos pagamentos.', { field: 'date', entityType: 'benefit_cycle', entityId: sourceAccount.id }))
+      }
+    }
   }
 
   const obligation = kind === 'expense'

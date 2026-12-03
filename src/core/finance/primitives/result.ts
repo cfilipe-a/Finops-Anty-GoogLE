@@ -35,6 +35,8 @@ export type DomainErrorCode =
   | 'ACCOUNT_ARCHIVED'
   | 'ACCOUNT_ALREADY_ARCHIVED'
   | 'BENEFIT_ENTRY_INVALID_ACCOUNT'
+  | 'BENEFIT_CYCLE_ALREADY_CLOSED'
+  | 'BENEFIT_CYCLE_NOT_FINISHED'
   // Transactions & Settlements
   | 'SETTLEMENT_DUPLICATE_ID'
   | 'SETTLEMENT_EXCEEDS_OBLIGATION'
@@ -75,6 +77,8 @@ export type DomainErrorCode =
   | 'LOAN_REPAYMENT_EMPTY'
   | 'LOAN_PRINCIPAL_OVER_REPAID'
   | 'LOAN_INVALID_ACCOUNT'
+  | 'LOAN_STATUS_MISMATCH'
+  | 'LOAN_LENT_FEE_NOT_SUPPORTED'
 
 export interface DomainError {
   readonly code: DomainErrorCode

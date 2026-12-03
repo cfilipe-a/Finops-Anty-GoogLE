@@ -195,6 +195,21 @@ function collectAccountAccumulators(
     }
   }
 
+  // Stage 1.5 benefit ledger: manual credits, signed adjustments and explicit expirations.
+  for (const entry of state.benefitEntries) {
+    if (asOfDate !== undefined && entry.eventDate > asOfDate) continue
+    const account = accountById.get(entry.benefitAccountId)
+    const acc = accMap.get(entry.benefitAccountId)
+    if (!account || !acc || account.group !== 'benefit' || entry.eventDate < account.referenceDate) continue
+    const amount = toSafeCents(entry.amountCents, 'benefitEntry.amountCents')
+    if (!amount.ok) return amount
+    const delta = entry.kind === 'expiration' ? subtractCents(ZERO_CENTS, amount.value) : amount
+    if (!delta.ok) return delta
+    const next = addCents(acc.adjustmentsNet, delta.value)
+    if (!next.ok) return next
+    acc.adjustmentsNet = next.value
+  }
+
   // Stage 1.3 cash movements: only settled amounts with a known account affect balances.
   for (const expense of state.expenses) {
     if (expense.lifecycleStatus !== 'active') continue
@@ -266,6 +281,52 @@ function collectAccountAccumulators(
     const next = addCents(acc.expensePayments, amount.value)
     if (!next.ok) return next
     acc.expensePayments = next.value
+  }
+
+  // Stage 1.5 loans: principal and repayment cash movements affect the selected accounts.
+  for (const loan of state.loans) {
+    if (asOfDate === undefined || loan.eventDate <= asOfDate) {
+      const account = accountById.get(loan.accountId)
+      const acc = accMap.get(loan.accountId)
+      if (account && acc && loan.eventDate >= account.referenceDate) {
+        const principal = toSafeCents(loan.principalAmountCents, 'loan.principalAmountCents')
+        if (!principal.ok) return principal
+        if (loan.direction === 'lent') {
+          const next = addCents(acc.expensePayments, principal.value)
+          if (!next.ok) return next
+          acc.expensePayments = next.value
+        } else {
+          const next = addCents(acc.incomeReceipts, principal.value)
+          if (!next.ok) return next
+          acc.incomeReceipts = next.value
+        }
+      }
+    }
+    for (const repayment of loan.repayments) {
+      if (asOfDate !== undefined && repayment.date > asOfDate) continue
+      const account = accountById.get(repayment.accountId)
+      const acc = accMap.get(repayment.accountId)
+      if (!account || !acc || repayment.date < account.referenceDate) continue
+      const principal = toSafeCents(repayment.principalCents, 'loanRepayment.principalCents')
+      if (!principal.ok) return principal
+      const interest = toSafeCents(repayment.interestCents, 'loanRepayment.interestCents')
+      if (!interest.ok) return interest
+      const fee = toSafeCents(repayment.feeCents, 'loanRepayment.feeCents')
+      if (!fee.ok) return fee
+      const principalAndInterest = addCents(principal.value, interest.value)
+      if (!principalAndInterest.ok) return principalAndInterest
+      if (loan.direction === 'lent') {
+        const next = addCents(acc.incomeReceipts, principalAndInterest.value)
+        if (!next.ok) return next
+        acc.incomeReceipts = next.value
+      } else {
+        const total = addCents(principalAndInterest.value, fee.value)
+        if (!total.ok) return total
+        const next = addCents(acc.expensePayments, total.value)
+        if (!next.ok) return next
+        acc.expensePayments = next.value
+      }
+    }
   }
 
   for (const reserve of state.reserves) {
