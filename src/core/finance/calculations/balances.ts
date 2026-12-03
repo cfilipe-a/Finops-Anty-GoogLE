@@ -28,6 +28,9 @@ export interface AccountBalanceSnapshot {
   readonly transfersInCents: SafeCents
   readonly transfersOutCents: SafeCents
   readonly adjustmentsNetCents: SafeCents
+  readonly expensePaymentsCents: SafeCents
+  readonly incomeReceiptsCents: SafeCents
+  readonly refundsReceivedCents: SafeCents
   readonly currentBalanceCents: SafeCents
   readonly activeReservesCents: SafeCents
   /**
@@ -77,6 +80,9 @@ interface AccountAccumulator {
   transfersIn: SafeCents
   transfersOut: SafeCents
   adjustmentsNet: SafeCents
+  expensePayments: SafeCents
+  incomeReceipts: SafeCents
+  refundsReceived: SafeCents
   activeReserves: SafeCents
 }
 
@@ -96,7 +102,13 @@ function buildAccountSnapshot(
   const afterOut = subtractCents(afterIn.value, acc.transfersOut)
   if (!afterOut.ok) return afterOut
 
-  const currentRes = addCents(afterOut.value, acc.adjustmentsNet)
+  const afterAdjustments = addCents(afterOut.value, acc.adjustmentsNet)
+  if (!afterAdjustments.ok) return afterAdjustments
+  const afterExpenses = subtractCents(afterAdjustments.value, acc.expensePayments)
+  if (!afterExpenses.ok) return afterExpenses
+  const afterIncome = addCents(afterExpenses.value, acc.incomeReceipts)
+  if (!afterIncome.ok) return afterIncome
+  const currentRes = addCents(afterIncome.value, acc.refundsReceived)
   if (!currentRes.ok) return currentRes
 
   let availableBalanceCents: SafeCents = ZERO_CENTS
@@ -117,6 +129,9 @@ function buildAccountSnapshot(
     transfersInCents: acc.transfersIn,
     transfersOutCents: acc.transfersOut,
     adjustmentsNetCents: acc.adjustmentsNet,
+    expensePaymentsCents: acc.expensePayments,
+    incomeReceiptsCents: acc.incomeReceipts,
+    refundsReceivedCents: acc.refundsReceived,
     currentBalanceCents: currentRes.value,
     activeReservesCents: acc.activeReserves,
     availableBalanceCents,
@@ -125,6 +140,7 @@ function buildAccountSnapshot(
 
 function collectAccountAccumulators(
   state: FinanceLedgerState,
+  asOfDate?: string,
 ): DomainResult<Map<string, AccountAccumulator>> {
   const accountById = new Map<string, Account>()
   const accMap = new Map<string, AccountAccumulator>()
@@ -135,13 +151,19 @@ function collectAccountAccumulators(
       transfersIn: ZERO_CENTS,
       transfersOut: ZERO_CENTS,
       adjustmentsNet: ZERO_CENTS,
+      expensePayments: ZERO_CENTS,
+      incomeReceipts: ZERO_CENTS,
+      refundsReceived: ZERO_CENTS,
       activeReserves: ZERO_CENTS,
     })
   }
 
   // Stage 1.2 authoritative balance events: active transfers & balance adjustments
   for (const transfer of state.transfers) {
-    if (transfer.lifecycleStatus !== 'active') {
+    if (
+      transfer.lifecycleStatus !== 'active' ||
+      (asOfDate !== undefined && transfer.eventDate > asOfDate)
+    ) {
       continue
     }
     const amountRes = toSafeCents(transfer.amountCents, 'transfer.amountCents')
@@ -165,6 +187,7 @@ function collectAccountAccumulators(
   }
 
   for (const adj of state.balanceAdjustments) {
+    if (asOfDate !== undefined && adj.eventDate > asOfDate) continue
     const deltaRes = toSafeCents(adj.deltaCents, 'balanceAdjustment.deltaCents')
     if (!deltaRes.ok) return deltaRes
 
@@ -175,6 +198,61 @@ function collectAccountAccumulators(
       if (!nextAdj.ok) return nextAdj
       targetAcc.adjustmentsNet = nextAdj.value
     }
+  }
+
+  // Stage 1.3 cash movements: only settled amounts with a known account affect balances.
+  for (const expense of state.expenses) {
+    if (expense.lifecycleStatus !== 'active') continue
+    for (const payment of expense.payments) {
+      if (
+        payment.reversedBySettlementId ||
+        payment.source.type !== 'account' ||
+        (asOfDate !== undefined && payment.date > asOfDate)
+      ) continue
+      const account = accountById.get(payment.source.accountId)
+      const acc = accMap.get(payment.source.accountId)
+      if (!account || !acc || payment.date < account.referenceDate) continue
+      const amount = toSafeCents(payment.amountCents, 'expense.payment.amountCents')
+      if (!amount.ok) return amount
+      const next = addCents(acc.expensePayments, amount.value)
+      if (!next.ok) return next
+      acc.expensePayments = next.value
+    }
+  }
+
+  for (const income of state.incomes) {
+    if (income.lifecycleStatus !== 'active') continue
+    for (const receipt of income.receipts) {
+      if (
+        receipt.reversedBySettlementId ||
+        receipt.source.type !== 'account' ||
+        (asOfDate !== undefined && receipt.date > asOfDate)
+      ) continue
+      const account = accountById.get(receipt.source.accountId)
+      const acc = accMap.get(receipt.source.accountId)
+      if (!account || !acc || receipt.date < account.referenceDate) continue
+      const amount = toSafeCents(receipt.amountCents, 'income.receipt.amountCents')
+      if (!amount.ok) return amount
+      const next = addCents(acc.incomeReceipts, amount.value)
+      if (!next.ok) return next
+      acc.incomeReceipts = next.value
+    }
+  }
+
+  for (const refund of state.refunds) {
+    if (
+      refund.lifecycleStatus !== 'active' ||
+      refund.destination.type !== 'account' ||
+      (asOfDate !== undefined && refund.eventDate > asOfDate)
+    ) continue
+    const account = accountById.get(refund.destination.accountId)
+    const acc = accMap.get(refund.destination.accountId)
+    if (!account || !acc || refund.eventDate < account.referenceDate) continue
+    const amount = toSafeCents(refund.amountCents, 'refund.amountCents')
+    if (!amount.ok) return amount
+    const next = addCents(acc.refundsReceived, amount.value)
+    if (!next.ok) return next
+    acc.refundsReceived = next.value
   }
 
   for (const reserve of state.reserves) {
@@ -217,6 +295,7 @@ export function computeTotalActiveReserves(
 export function computeAccountBalance(
   state: FinanceLedgerState,
   accountId: string,
+  asOfDate?: string,
 ): DomainResult<AccountBalanceSnapshot> {
   const account = state.accounts.find((a) => a.id === accountId)
   if (!account) {
@@ -229,7 +308,7 @@ export function computeAccountBalance(
     )
   }
 
-  const accumulatorsRes = collectAccountAccumulators(state)
+  const accumulatorsRes = collectAccountAccumulators(state, asOfDate)
   if (!accumulatorsRes.ok) return accumulatorsRes
 
   const acc = accumulatorsRes.value.get(account.id)!
@@ -238,8 +317,9 @@ export function computeAccountBalance(
 
 export function computeConsolidatedBalances(
   state: FinanceLedgerState,
+  asOfDate?: string,
 ): DomainResult<ConsolidatedBalances> {
-  const accumulatorsRes = collectAccountAccumulators(state)
+  const accumulatorsRes = collectAccountAccumulators(state, asOfDate)
   if (!accumulatorsRes.ok) return accumulatorsRes
 
   const snapshots: AccountBalanceSnapshot[] = []
