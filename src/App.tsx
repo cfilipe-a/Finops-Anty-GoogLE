@@ -439,8 +439,7 @@ export function App() {
       return
     }
     if (kind === 'goal') {
-      const goal = activeLedger.goals.find(item => item.id === id)
-      if (!goal) return
+      if (!activeLedger.goals.some(item => item.id === id)) return
       const transition = executePlanningCommandForSession(financeSession, {
         type: 'update-goal', input: { goalId: id, status: 'archived' },
       }, createOperationContext())
