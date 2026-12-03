@@ -1,0 +1,568 @@
+import {
+  AlertTriangle,
+  CalendarRange,
+  Lock,
+  Plus,
+  SlidersHorizontal,
+  Target,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react'
+import { useState } from 'react'
+import type { PlanningItemKind } from '../../app/sheets/PlanningFormSheet'
+import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { SegmentedControl } from '../../components/ui/SegmentedControl'
+import type {
+  CommitmentView,
+  FinancialSummary,
+  ProjectionDayPoint,
+  ProjectionMonthPoint,
+} from '../../core/v01FinanceEngine'
+import { formatMonthShort } from '../../core/v01FinanceEngine'
+import type {
+  BudgetRecord,
+  GoalRecord,
+  OrganizationalReserveRecord,
+  RecurrenceRecord,
+} from '../../core/v01Types'
+import { CATEGORY_LABELS } from '../../core/v01Types'
+import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
+
+interface PlanningScreenProps {
+  selectedMonth: string
+  privacyHidden: boolean
+  summary: FinancialSummary
+  monthlyProjection3m: readonly ProjectionMonthPoint[]
+  monthlyProjection6m: readonly ProjectionMonthPoint[]
+  monthlyProjection12m: readonly ProjectionMonthPoint[]
+  dailyProjection: readonly ProjectionDayPoint[]
+  goals: readonly GoalRecord[]
+  reserves: readonly OrganizationalReserveRecord[]
+  recurrences: readonly RecurrenceRecord[]
+  onOpenNewItem: (kind: PlanningItemKind) => void
+  onEditGoal: (goal: GoalRecord) => void
+  onEditReserve: (reserve: OrganizationalReserveRecord) => void
+  onEditBudget: (budget: BudgetRecord) => void
+  onEditRecurrence: (rec: RecurrenceRecord) => void
+  onSelectCommitment: (commitment: CommitmentView) => void
+}
+
+function buildCurveGeometry(values: readonly number[]): {
+  linePath: string
+  areaPath: string
+  coords: { x: number; y: number; negative: boolean }[]
+} {
+  if (values.length === 0) {
+    return { linePath: '', areaPath: '', coords: [] }
+  }
+  const minVal = Math.min(...values, 0)
+  const maxVal = Math.max(...values, 1)
+  const range = Math.max(1, maxVal - minVal)
+  const stepX = values.length > 1 ? 304 / (values.length - 1) : 0
+
+  const coords = values.map((v, idx) => ({
+    x: Math.round(8 + idx * stepX),
+    y: Math.round(92 - ((v - minVal) / range) * 76),
+    negative: v < 0,
+  }))
+
+  const linePath = coords
+    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x} ${pt.y}`)
+    .join(' ')
+
+  const last = coords[coords.length - 1]
+  const first = coords[0]
+  const areaPath =
+    first && last ? `${linePath} L${last.x} 104 L${first.x} 104 Z` : ''
+
+  return { linePath, areaPath, coords }
+}
+
+export function PlanningScreen({
+  selectedMonth,
+  privacyHidden,
+  summary,
+  monthlyProjection3m,
+  monthlyProjection6m,
+  monthlyProjection12m,
+  dailyProjection,
+  goals,
+  reserves,
+  recurrences,
+  onOpenNewItem,
+  onEditGoal,
+  onEditReserve,
+  onEditBudget,
+  onEditRecurrence,
+  onSelectCommitment,
+}: PlanningScreenProps) {
+  const [granularity, setGranularity] = useState<'monthly' | 'daily'>('monthly')
+  const [horizon, setHorizon] = useState<'3m' | '6m' | '12m'>('3m')
+
+  const activeSeries =
+    horizon === '3m'
+      ? monthlyProjection3m
+      : horizon === '6m'
+        ? monthlyProjection6m
+        : monthlyProjection12m
+
+  const hasProjectionBase = summary.hasAnyFinancialData
+  const lastMonthPoint = activeSeries[activeSeries.length - 1]
+  const lastDayPoint = dailyProjection[dailyProjection.length - 1]
+  const endProjectedCents =
+    granularity === 'daily'
+      ? (lastDayPoint?.projectedBalanceCents ?? summary.realBalanceCents)
+      : (lastMonthPoint?.projectedEndCents ?? summary.realBalanceCents)
+
+  const hasAnyNegative =
+    granularity === 'daily'
+      ? dailyProjection.some((d) => d.isNegative)
+      : activeSeries.some((m) => m.isNegative)
+
+  const curveValues =
+    granularity === 'daily'
+      ? dailyProjection.map((d) => d.projectedBalanceCents)
+      : [summary.realBalanceCents, ...activeSeries.map((m) => m.projectedEndCents)]
+
+  const { linePath, areaPath, coords } = buildCurveGeometry(curveValues)
+
+  return (
+    <div className="native-screen">
+      <div className="wallet-snap-card__top">
+        <h1 className="page-header__title">Plano</h1>
+        <Button
+          id="planning-add-btn"
+          size="sm"
+          variant="secondary"
+          leadingIcon={<Plus size={15} aria-hidden="true" />}
+          onClick={() => onOpenNewItem('goal')}
+        >
+          Adicionar
+        </Button>
+      </div>
+
+      {/* Granularity & Horizon Controls */}
+      <SegmentedControl
+        id="planning-granularity-control"
+        ariaLabel="Granularidade da projeção"
+        options={[
+          { value: 'monthly', label: 'Visão Mensal' },
+          { value: 'daily', label: `Diária (${formatMonthShort(selectedMonth)})` },
+        ]}
+        value={granularity}
+        onChange={setGranularity}
+      />
+
+      {granularity === 'monthly' ? (
+        <SegmentedControl
+          id="planning-horizon-control"
+          ariaLabel="Horizonte da projeção"
+          options={[
+            { value: '3m', label: '3 meses' },
+            { value: '6m', label: '6 meses' },
+            { value: '12m', label: '12 meses' },
+          ]}
+          value={horizon}
+          onChange={setHorizon}
+        />
+      ) : null}
+
+      {!hasProjectionBase ? (
+        <EmptyState
+          id="empty-state-planning-projection"
+          icon={CalendarRange}
+          title="Projeção aguardando registros"
+          description="Cadastre uma conta, recorrência, meta, reserva ou compromisso para visualizar a curva estimada do saldo."
+          actions={
+            <Button
+              variant="primary"
+              leadingIcon={<Plus size={16} aria-hidden="true" />}
+              onClick={() => onOpenNewItem('recurrence')}
+            >
+              Nova recorrência
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          {/* Unified Projection Card (Real Calculated Curve) */}
+          <section
+            className="projection-widget"
+            aria-label="Curva de saldo projetado"
+          >
+            <div className="wallet-snap-card__top">
+              <div>
+                <span className="inset-row__sub">
+                  {granularity === 'daily'
+                    ? `Saldo estimado no fim de ${formatMonthShort(selectedMonth)}`
+                    : `Saldo estimado ao final de ${horizon === '3m' ? '3 meses' : horizon === '6m' ? '6 meses' : '12 meses'}`}
+                </span>
+                <div
+                  id="planning-projected-end"
+                  className="projection-headline-val"
+                >
+                  {formatBRL(endProjectedCents, privacyHidden)}
+                </div>
+              </div>
+              <span
+                className={`badge ${hasAnyNegative ? 'badge--negative' : 'badge--positive'}`}
+              >
+                {hasAnyNegative ? (
+                  <TrendingDown size={13} aria-hidden="true" />
+                ) : (
+                  <TrendingUp size={13} aria-hidden="true" />
+                )}
+                <span>{hasAnyNegative ? 'Mês negativo' : 'Saudável'}</span>
+              </span>
+            </div>
+
+            {hasAnyNegative ? (
+              <div className="negative-alert-strip">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <span>
+                  A projeção aponta saldo negativo em pelo menos um ponto do
+                  horizonte selecionado.
+                </span>
+              </div>
+            ) : null}
+
+            <svg
+              viewBox="0 0 320 110"
+              width="100%"
+              height="104"
+              fill="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="planGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop
+                    offset="0%"
+                    stopColor={hasAnyNegative ? '#F87171' : '#F59E0B'}
+                    stopOpacity="0.26"
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={hasAnyNegative ? '#F87171' : '#F59E0B'}
+                    stopOpacity="0"
+                  />
+                </linearGradient>
+              </defs>
+              {areaPath ? <path d={areaPath} fill="url(#planGradient)" /> : null}
+              {linePath ? (
+                <path
+                  d={linePath}
+                  stroke={hasAnyNegative ? '#F87171' : '#FBBF24'}
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              {coords.map((pt, i) => (
+                <circle
+                  key={`${pt.x}-${pt.y}-${i}`}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={i === coords.length - 1 ? 4.5 : 3}
+                  fill={pt.negative ? '#F87171' : i === 0 ? '#34D399' : '#FBBF24'}
+                />
+              ))}
+            </svg>
+
+            <div className="projection-chart-caption">
+              <span>{`Base real: ${formatBRL(summary.realBalanceCents, privacyHidden)}`}</span>
+              <span>Estimativa sujeita a ajustes</span>
+            </div>
+          </section>
+
+          {/* Compact Projection Breakdown List */}
+          <section aria-label="Resumo mensal da projeção">
+            <div className="section-head">
+              <h2 className="section-head__title">
+                {granularity === 'daily'
+                  ? 'Marcos diários do mês'
+                  : 'Evolução mês a mês'}
+              </h2>
+            </div>
+            <div className="inset-group">
+              {granularity === 'daily'
+                ? dailyProjection.map((pt) => (
+                    <div key={pt.date} className="inset-row">
+                      <div className="inset-row__center">
+                        <span className="inset-row__title">
+                          {formatShortDatePtBR(pt.date)}
+                        </span>
+                        <span className="inset-row__sub">
+                          {pt.deltaCents === 0
+                            ? 'Sem variação prevista'
+                            : `Variação: ${pt.deltaCents > 0 ? '+' : ''}${formatBRL(pt.deltaCents, privacyHidden)}`}
+                        </span>
+                      </div>
+                      <div className="inset-row__right">
+                        <span
+                          className={`inset-row__amount ${pt.isNegative ? 'inset-row__amount--negative' : ''}`.trim()}
+                        >
+                          {formatBRL(pt.projectedBalanceCents, privacyHidden)}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                : activeSeries.slice(0, 6).map((pt) => (
+                    <div key={pt.month} className="inset-row">
+                      <div className="inset-row__center">
+                        <span className="inset-row__title">{pt.shortLabel}</span>
+                        <span className="inset-row__sub">
+                          {`+${formatBRL(pt.expectedIncomeCents, privacyHidden)} / -${formatBRL(pt.expectedCommitmentsCents, privacyHidden)}`}
+                        </span>
+                      </div>
+                      <div className="inset-row__right">
+                        <span
+                          className={`inset-row__amount ${pt.isNegative ? 'inset-row__amount--negative' : ''}`.trim()}
+                        >
+                          {formatBRL(pt.projectedEndCents, privacyHidden)}
+                        </span>
+                        <span className="inset-row__tag">
+                          {`${pt.netDeltaCents >= 0 ? '+' : ''}${formatBRL(pt.netDeltaCents, privacyHidden)}`}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Conditional Secondary Modules (Only shown when records exist + subtle creation shortcuts) */}
+      <div className="responsive-two-col">
+        {summary.monthCommitments.length > 0 ? (
+          <section aria-label="Compromissos no mês">
+            <div className="section-head">
+              <h2 className="section-head__title">Compromissos do mês</h2>
+            </div>
+            <div className="inset-group">
+              {summary.monthCommitments.map((cm) => (
+                <button
+                  key={cm.id}
+                  type="button"
+                  className="inset-row"
+                  onClick={() => onSelectCommitment(cm)}
+                >
+                  <span
+                    className={`inset-row__icon ${cm.isUrgent ? 'inset-row__icon--amber' : ''}`.trim()}
+                  >
+                    <CalendarRange size={18} aria-hidden="true" />
+                  </span>
+                  <div className="inset-row__center">
+                    <span className="inset-row__title">{cm.title}</span>
+                    <span className="inset-row__sub">{cm.subtitle}</span>
+                  </div>
+                  <div className="inset-row__right">
+                    <span className="inset-row__amount">
+                      {formatBRL(cm.remainingCents, privacyHidden)}
+                    </span>
+                    <span className="inset-row__tag">
+                      {formatShortDatePtBR(cm.date)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {goals.length > 0 ? (
+          <section aria-label="Metas financeiras">
+            <div className="section-head">
+              <h2 className="section-head__title">Metas</h2>
+              <button
+                type="button"
+                className="section-head__link"
+                onClick={() => onOpenNewItem('goal')}
+              >
+                <Plus size={13} aria-hidden="true" />
+                <span>Nova</span>
+              </button>
+            </div>
+
+            <div className="inset-group">
+              {goals.map((goal) => {
+                const pct =
+                  goal.targetCents > 0
+                    ? Math.min(
+                        100,
+                        Math.round((goal.savedCents / goal.targetCents) * 100),
+                      )
+                    : 0
+                return (
+                  <button
+                    key={goal.id}
+                    type="button"
+                    className="inset-row"
+                    onClick={() => onEditGoal(goal)}
+                  >
+                    <span className="inset-row__icon inset-row__icon--amber">
+                      <Target size={18} aria-hidden="true" />
+                    </span>
+                    <div className="inset-row__center">
+                      <span className="inset-row__title">{goal.title}</span>
+                      <progress
+                        className="native-progress native-progress--positive"
+                        value={pct}
+                        max={100}
+                        aria-label={`Progresso de ${goal.title}`}
+                      />
+                    </div>
+                    <div className="inset-row__right">
+                      <span className="inset-row__amount">
+                        {formatBRL(goal.savedCents, privacyHidden)}
+                      </span>
+                      <span className="inset-row__tag">
+                        {`${pct}% · Alvo ${formatBRL(goal.targetCents, privacyHidden)}`}
+                      </span>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {reserves.length > 0 ? (
+          <section aria-label="Reservas organizacionais">
+            <div className="section-head">
+              <h2 className="section-head__title">Reservas organizacionais</h2>
+              <button
+                type="button"
+                className="section-head__link"
+                onClick={() => onOpenNewItem('reserve')}
+              >
+                <Plus size={13} aria-hidden="true" />
+                <span>Nova</span>
+              </button>
+            </div>
+
+            <div className="inset-group">
+              {reserves.map((res) => (
+                <button
+                  key={res.id}
+                  type="button"
+                  className="inset-row"
+                  onClick={() => onEditReserve(res)}
+                >
+                  <span className="inset-row__icon inset-row__icon--amber">
+                    <Lock size={18} aria-hidden="true" />
+                  </span>
+                  <div className="inset-row__center">
+                    <span className="inset-row__title">{res.title}</span>
+                    <span className="inset-row__sub">
+                      Deduz apenas do Saldo Disponível
+                    </span>
+                  </div>
+                  <div className="inset-row__right">
+                    <span className="inset-row__amount">
+                      {formatBRL(res.amountCents, privacyHidden)}
+                    </span>
+                    <span className="inset-row__tag">Editar</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {summary.budgetComparisons.length > 0 ? (
+          <section aria-label="Orçamentos do mês">
+            <div className="section-head">
+              <h2 className="section-head__title">Orçamentos do mês</h2>
+              <button
+                type="button"
+                className="section-head__link"
+                onClick={() => onOpenNewItem('budget')}
+              >
+                <Plus size={13} aria-hidden="true" />
+                <span>Novo</span>
+              </button>
+            </div>
+
+            <div className="inset-group">
+              {summary.budgetComparisons.map((item) => (
+                <button
+                  key={item.budget.id}
+                  type="button"
+                  className="inset-row"
+                  onClick={() => onEditBudget(item.budget)}
+                >
+                  <span className="inset-row__icon">
+                    <SlidersHorizontal size={17} aria-hidden="true" />
+                  </span>
+                  <div className="inset-row__center">
+                    <span className="inset-row__title">
+                      {CATEGORY_LABELS[item.budget.category]}
+                    </span>
+                    <progress
+                      className={`native-progress ${item.overBudget ? 'native-progress--negative' : ''}`.trim()}
+                      value={Math.min(100, item.usedPct)}
+                      max={100}
+                      aria-label={`Orçamento de ${CATEGORY_LABELS[item.budget.category]}`}
+                    />
+                  </div>
+                  <div className="inset-row__right">
+                    <span
+                      className={`inset-row__amount ${item.overBudget ? 'inset-row__amount--negative' : ''}`.trim()}
+                    >
+                      {formatBRL(item.spentCents, privacyHidden)}
+                    </span>
+                    <span className="inset-row__tag">
+                      {`de ${formatBRL(item.budget.limitCents, privacyHidden)}`}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Quick actions to add optional planning modules */}
+      <div className="chips-strip" role="group" aria-label="Atalhos de criação">
+        <button
+          type="button"
+          className="filter-chip"
+          onClick={() => onOpenNewItem('recurrence')}
+        >
+          + Recorrência ({recurrences.length})
+        </button>
+        <button
+          type="button"
+          className="filter-chip"
+          onClick={() => onOpenNewItem('goal')}
+        >
+          + Meta
+        </button>
+        <button
+          type="button"
+          className="filter-chip"
+          onClick={() => onOpenNewItem('reserve')}
+        >
+          + Reserva
+        </button>
+        <button
+          type="button"
+          className="filter-chip"
+          onClick={() => onOpenNewItem('budget')}
+        >
+          + Orçamento
+        </button>
+        {recurrences.length > 0 ? (
+          <button
+            type="button"
+            className="filter-chip"
+            onClick={() => onEditRecurrence(recurrences[0])}
+          >
+            Editar recorrência
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
