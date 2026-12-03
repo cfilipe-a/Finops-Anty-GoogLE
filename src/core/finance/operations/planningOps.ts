@@ -73,7 +73,7 @@ export function saveMonthlyBudget(state: FinanceLedgerState, input: SaveMonthlyB
     : state.budgets.find(item => item.categoryId === categoryId && item.month === month.value)
   if (input.budgetId && !existing) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Orçamento não encontrado para atualização.', { entityType: 'budget', entityId: input.budgetId }))
   const duplicate = state.budgets.find(item => item.categoryId === categoryId && item.month === month.value && item.id !== existing?.id)
-  if (duplicate) return opErr(domainError('ENTITY_DUPLICATE_REFERENCE', 'Já existe um orçamento para esta categoria e mês.', { entityType: 'budget', entityId: duplicate.id }))
+  if (duplicate) return opErr(domainError('BUDGET_DUPLICATE_CATEGORY_MONTH', 'Já existe um orçamento para esta categoria e mês.', { entityType: 'budget', entityId: duplicate.id }))
   const budget: MonthlyBudget = existing
     ? { ...existing, categoryId, month: month.value, limitCents: limit.value, updatedAt: ctx.nowIso }
     : { id: ctx.generateId('bud'), userId: ctx.actorId, categoryId, month: month.value, limitCents: limit.value, createdAt: ctx.nowIso, updatedAt: ctx.nowIso }
