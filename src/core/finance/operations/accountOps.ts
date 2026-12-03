@@ -195,6 +195,15 @@ export function updateAccount(
     }
   }
 
+  let nextBenefitType = existing.benefitType
+  if (input.benefitType !== undefined) {
+    if (existing.group !== 'benefit') {
+      errors.push(domainError('ACCOUNT_BENEFIT_CONFIG_INVALID', 'Apenas contas de benefício podem alterar benefitType.', { field: 'benefitType', entityType: 'account', entityId: existing.id }))
+    } else {
+      nextBenefitType = input.benefitType
+    }
+  }
+
   let nextBenefitRules: BenefitRules | undefined = existing.benefitRules
   if (input.benefitRules !== undefined) {
     if (existing.group !== 'benefit') {
@@ -259,6 +268,7 @@ export function updateAccount(
     institution: nextInstitution,
     description: nextDescription,
     benefitRules: nextBenefitRules,
+    benefitType: nextBenefitType,
     updatedAt: ctx.nowIso,
   }
 
@@ -275,12 +285,14 @@ export function updateAccount(
       subtype: existing.subtype,
       excludedFromAvailability: existing.excludedFromAvailability,
       institution: existing.institution ?? null,
+      benefitType: existing.benefitType ?? null,
     },
     after: {
       name: updated.name,
       subtype: updated.subtype,
       excludedFromAvailability: updated.excludedFromAvailability,
       institution: updated.institution ?? null,
+      benefitType: updated.benefitType ?? null,
     },
   }
 
