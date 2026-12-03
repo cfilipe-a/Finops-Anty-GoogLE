@@ -190,7 +190,9 @@ export function projectLedgerToLegacyWorkspace(
 
   transactions.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
 
-  const recurrences: RecurrenceRecord[] = ledger.recurrences.map((item) => ({
+  const recurrences: RecurrenceRecord[] = ledger.recurrences
+    .filter((item) => item.frequency === 'monthly')
+    .map((item) => ({
     id: item.id,
     title: item.description,
     kind: item.kind,
