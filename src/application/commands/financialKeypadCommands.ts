@@ -8,6 +8,8 @@ import {
 import {
   addExpensePayment,
   addIncomeReceipt,
+  cancelCardPurchase,
+  cancelTransfer,
   createCardPurchase,
   createExpense,
   createIncome,
@@ -200,6 +202,19 @@ export function cancelFinancialMovement(
   const income = ledger.incomes.find((item) => item.id === movementId)
   if (income) {
     const result = importCancelIncome(ledger, income.id, ctx)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  const transfer = ledger.transfers.find(item => item.id === movementId)
+  if (transfer) {
+    const result = cancelTransfer(ledger, { transferId: transfer.id, reason: 'Cancelamento solicitado pela interface' }, ctx)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  const installment = ledger.cardInstallments.find(item => item.id === movementId)
+  const purchase = ledger.cardPurchases.find(item => item.id === movementId || item.id === installment?.purchaseId)
+  if (purchase) {
+    const result = cancelCardPurchase(ledger, { purchaseId: purchase.id, reason: 'Cancelamento solicitado pela interface' }, ctx)
     return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
   }
 
