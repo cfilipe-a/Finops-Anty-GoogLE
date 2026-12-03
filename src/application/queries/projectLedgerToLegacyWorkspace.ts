@@ -17,6 +17,14 @@ const LEGACY_CATEGORIES = new Set<CategoryKey>([
   'work', 'other', 'transfer', 'invoice_payment',
 ])
 
+
+function legacyInstallmentDate(invoiceMonth: string, purchaseDate: string): string {
+  const [year, month] = invoiceMonth.split('-').map(Number)
+  const requestedDay = Number(purchaseDate.slice(8, 10)) || 1
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return `${invoiceMonth}-${String(Math.min(requestedDay, lastDay)).padStart(2, '0')}`
+}
+
 function toLegacyCategory(categoryId: string | null): CategoryKey {
   return categoryId && LEGACY_CATEGORIES.has(categoryId as CategoryKey)
     ? categoryId as CategoryKey
@@ -68,7 +76,7 @@ export function projectLedgerToLegacyWorkspace(
       : undefined,
   }))
 
-  const cards: CreditCardRecord[] = ledger.cards.map((card) => ({
+  const cards: CreditCardRecord[] = ledger.cards.filter(card => card.status === 'active').map((card) => ({
     id: card.id,
     name: card.name,
     last4: card.last4,
@@ -140,7 +148,7 @@ export function projectLedgerToLegacyWorkspace(
         kind: 'card',
         title: purchase.description,
         amountCents: installment.amountCents,
-        date: purchase.purchaseDate,
+        date: legacyInstallmentDate(installment.invoiceMonth, purchase.purchaseDate),
         category: toLegacyCategory(purchase.categoryId),
         cardId: purchase.cardId,
         invoiceMonth: installment.invoiceMonth,
