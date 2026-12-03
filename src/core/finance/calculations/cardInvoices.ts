@@ -1,5 +1,5 @@
 import type { FinanceLedgerState } from '../models/ledger'
-import type { CardInvoice, InvoicePaymentStatus } from '../models/card'
+import type { InvoicePaymentStatus } from '../models/card'
 import type { CalendarDate, DayOfMonth, YearMonth } from '../primitives/calendar'
 import { isValidCalendarDate } from '../primitives/calendar'
 import {
