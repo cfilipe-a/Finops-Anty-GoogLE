@@ -2,6 +2,7 @@ import type { WorkspaceState, TransactionRecord } from '../../core/v01Types'
 import {
   createEmptyLedgerState,
   validateLedgerIntegrity,
+  domainError,
 } from '../../core/finance'
 import type {
   Account,
@@ -100,7 +101,7 @@ function convertCardTransactions(
       return aMonth.localeCompare(bMonth) || a.date.localeCompare(b.date)
     })
     const first = ordered[0]
-    if (!first?.cardId) continue
+    if (!first?.cardId) throw new Error(`Compra no cartão legado "${first?.id ?? key}" sem cartão associado.`)
 
     const labels = ordered.map(item => item.installmentLabel)
     const parsedLabels = labels.map(label => {
@@ -249,9 +250,13 @@ export function convertDemoWorkspaceToLedger(
         const targetAccount = workspace.accounts.find(item => item.id === transaction.accountId)
         if (targetAccount?.group === 'benefit') {
           for (const payment of transaction.payments) {
+            const paymentAccount = workspace.accounts.find(item => item.id === payment.accountId)
+            if (paymentAccount?.group !== 'benefit') {
+              throw new Error(`Crédito legado de benefício "${transaction.id}" liquidado por fonte não-benefício.`)
+            }
             benefitEntries.push({
               id: payment.id,
-              benefitAccountId: targetAccount.id,
+              benefitAccountId: paymentAccount.id,
               kind: 'credit',
               amountCents: asCents(payment.amountCents),
               eventDate: asDate(payment.date),
