@@ -448,7 +448,10 @@ export function App() {
       if (commitTransition(transition)) setToastMessage('Reserva liberada')
       return
     }
-    setToastMessage('Orçamentos não são excluídos fisicamente; a operação de arquivamento ainda será criada no Core.')
+    const transition = executePlanningCommandForSession(financeSession, {
+      type: 'remove-budget', input: { budgetId: id, reason: 'Removido do planejamento pela interface' },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Orçamento removido do planejamento; histórico preservado')
   }
 
   const handleRegisterBenefitMovement = (payload: {
