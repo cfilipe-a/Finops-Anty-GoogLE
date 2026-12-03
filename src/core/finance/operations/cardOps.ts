@@ -477,3 +477,29 @@ export function cancelCardPurchase(
   const ev = event(ctx, 'card_purchase', purchase.id, 'cancelled', ctx.referenceToday, 'Compra no cartão cancelada: ' + purchase.description + '. Motivo: ' + input.reason.trim())
   return finish({ ...state, cardPurchases: state.cardPurchases.map(item => item.id === purchase.id ? updated : item), cardInstallments: nextInstallments, historyEvents: [...state.historyEvents, ev] }, updated, ev)
 }
+
+
+export interface CancelInvoicePaymentInput {
+  readonly paymentId: string
+  readonly reason: string
+}
+
+/** Cancels an invoice payment logically and restores the funding account balance through Core calculations. */
+export function cancelInvoicePayment(
+  state: FinanceLedgerState,
+  input: CancelInvoicePaymentInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<InvoicePayment> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const current = state.invoicePayments.find(item => item.id === input.paymentId)
+  if (!current || current.lifecycleStatus !== 'active') return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Pagamento ativo da fatura não encontrado.', { entityType: 'invoice_payment', entityId: input.paymentId }))
+  if (!input.reason.trim()) return opErr(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Informe o motivo do cancelamento do pagamento.', { field: 'reason' }))
+  const updated: InvoicePayment = { ...current, lifecycleStatus: 'cancelled', updatedAt: ctx.nowIso }
+  const history = event(ctx, 'invoice_payment', current.id, 'cancelled', current.paymentDate, 'Pagamento de fatura cancelado. Motivo: ' + input.reason.trim(), current.cardId)
+  return finish({
+    ...state,
+    invoicePayments: state.invoicePayments.map(item => item.id === current.id ? updated : item),
+    historyEvents: [...state.historyEvents, history],
+  }, updated, history)
+}
