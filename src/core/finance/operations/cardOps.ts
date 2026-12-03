@@ -207,12 +207,13 @@ export function addInvoicePayment(state: FinanceLedgerState, input: AddInvoicePa
   const amount = toPositiveCents(input.amountCents, 'amountCents')
   const date = parseCalendarDate(input.paymentDate, 'paymentDate')
   const errors: DomainError[] = []
+  const source = input.source
   if (!card) errors.push(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { field: 'cardId' }))
   if (!month.ok) errors.push(...month.errors)
   if (!amount.ok) errors.push(...amount.errors)
   if (!date.ok) errors.push(...date.errors)
-  if (input.source.type === 'account') {
-    const account = state.accounts.find((item) => item.id === input.source.accountId)
+  if (source.type === 'account') {
+    const account = state.accounts.find((item) => item.id === source.accountId)
     if (!account || account.group === 'benefit' || account.status !== 'active') errors.push(domainError('CARD_INVOICE_PAYMENT_ACCOUNT_INVALID', 'Pagamento exige conta ativa que não seja benefício.', { field: 'source.accountId' }))
     else if (date.ok && date.value < account.referenceDate) errors.push(domainError('CALENDAR_DATE_ORDER_INVALID', 'Pagamento não pode anteceder a referência da conta.', { field: 'paymentDate' }))
   }
@@ -300,11 +301,13 @@ export function registerCardPurchaseRefund(
   if (!reason) errors.push(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Informe o motivo do reembolso.', { field: 'reason' }))
   if (errors.length || !purchase || !card || !month.ok || !date.ok || !amount.ok) return opErr(errors)
   const previous = state.refunds.filter((item) => item.lifecycleStatus === 'active' && item.targetType === 'card_purchase' && item.targetId === purchase.id)
-  const refunded = previous.reduce((total, item) => total + item.amountCents, 0)
-  if (refunded + amount.value > purchase.totalAmountCents) {
+  const refundedResult = sumCents(previous.map((item) => item.amountCents))
+  if (!refundedResult.ok) return opErr(refundedResult.errors)
+  const combinedRefund = refundedResult.value + amount.value
+  if (combinedRefund > purchase.totalAmountCents) {
     return opErr(domainError('REFUND_EXCEEDS_ORIGINAL_AMOUNT', 'O total de reembolsos ultrapassa o valor original da compra.', {
       field: 'amountCents', entityType: 'refund', entityId: purchase.id,
-      details: { alreadyRefundedCents: refunded, originalAmountCents: purchase.totalAmountCents, requestedCents: amount.value },
+      details: { alreadyRefundedCents: refundedResult.value, originalAmountCents: purchase.totalAmountCents, requestedCents: amount.value },
     }))
   }
   const refund: RefundRecord = {
