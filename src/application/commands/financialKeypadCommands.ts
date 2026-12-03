@@ -1,4 +1,11 @@
 import {
+  applyFinanceOperation,
+  getActiveFinanceLedger,
+  type FinanceSessionState,
+  type FinanceSessionTransition,
+} from '../session/financeSessionState'
+
+import {
   addExpensePayment,
   addIncomeReceipt,
   createCardPurchase,
@@ -199,13 +206,6 @@ export function cancelFinancialMovement(
   return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Movimentação não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
 }
 
-
-import {
-  applyFinanceOperation,
-  getActiveFinanceLedger,
-  type FinanceSessionState,
-  type FinanceSessionTransition,
-} from '../session/financeSessionState'
 
 /** Executes a keypad command and atomically commits it to the currently selected session. */
 export function executeFinancialKeypadCommandForSession(
