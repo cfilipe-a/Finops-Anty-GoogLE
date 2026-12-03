@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/Button'
 import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
 import type { ComputedAccount } from '../../core/v01FinanceEngine'
+import type { BenefitActivityItem } from '../../application/queries/projectBenefitActivity'
 import type {
   AccountRecord,
   CategoryKey,
@@ -23,6 +24,7 @@ import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 interface BenefitDetailSheetProps {
   benefit: ComputedAccount | null
   transactions: readonly TransactionRecord[]
+  benefitActivity?: readonly BenefitActivityItem[]
   privacyHidden: boolean
   defaultDate: string
   onClose: () => void
@@ -41,6 +43,7 @@ interface BenefitDetailSheetProps {
 export function BenefitDetailSheet({
   benefit,
   transactions,
+  benefitActivity,
   privacyHidden,
   defaultDate,
   onClose,
@@ -66,37 +69,26 @@ export function BenefitDetailSheet({
   const benefitType = benefit.benefitType ?? 'VA'
   const rules = benefit.benefitRules
 
-  // Filter individual history strictly for this benefit
-  const history = [...transactions]
-    .filter(
-      (tx) =>
-        tx.accountId === benefit.id ||
-        tx.destinationAccountId === benefit.id ||
-        tx.payments.some((p) => p.accountId === benefit.id),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date))
+  // Prefer the native benefit subledger read model. Legacy transaction rows are
+  // retained only as a temporary fallback for older callers.
+  const history = benefitActivity
+    ? [...benefitActivity].sort((a,b) => b.date.localeCompare(a.date))
+    : transactions
+        .filter(tx => tx.accountId === benefit.id || tx.destinationAccountId === benefit.id || tx.payments.some(payment => payment.accountId === benefit.id))
+        .map(tx => ({
+          id: tx.id, benefitAccountId: benefit.id,
+          kind: tx.kind === 'income' ? 'credit' as const : 'usage' as const,
+          amountCents: tx.amountCents, date: tx.date, description: tx.title,
+          relatedExpenseId: tx.kind === 'expense' ? tx.id : undefined,
+        }))
+        .sort((a,b) => b.date.localeCompare(a.date))
 
   const totalCreditsCents = history
-    .filter((tx) => tx.kind === 'income')
-    .reduce(
-      (sum, tx) =>
-        sum +
-        tx.payments
-          .filter((p) => p.accountId === benefit.id)
-          .reduce((s, p) => s + p.amountCents, 0),
-      0,
-    )
-
+    .filter(item => item.kind === 'credit')
+    .reduce((sum,item) => sum + Math.abs(item.amountCents),0)
   const totalUsageCents = history
-    .filter((tx) => tx.kind === 'expense')
-    .reduce(
-      (sum, tx) =>
-        sum +
-        tx.payments
-          .filter((p) => p.accountId === benefit.id)
-          .reduce((s, p) => s + p.amountCents, 0),
-      0,
-    )
+    .filter(item => item.kind === 'usage')
+    .reduce((sum,item) => sum + Math.abs(item.amountCents),0)
 
   const openForm = (op: 'credit' | 'usage') => {
     setActiveOperation(op)
@@ -332,38 +324,35 @@ export function BenefitDetailSheet({
           </p>
         ) : (
           <div className="inset-group">
-            {history.map((tx) => {
-              const isCredit = tx.kind === 'income'
+            {history.map((item) => {
+              const isCredit = item.kind === 'credit'
+              const isPositive = isCredit || (item.kind === 'adjustment' && item.amountCents > 0)
+              const relatedTransaction = item.relatedExpenseId
+                ? transactions.find(tx => tx.id === item.relatedExpenseId)
+                : undefined
+              const sign = item.kind === 'usage' || item.kind === 'expiration' || item.amountCents < 0 ? '-' : '+'
               return (
                 <button
-                  key={tx.id}
+                  key={item.id}
                   type="button"
                   className="inset-row"
+                  disabled={!relatedTransaction}
                   onClick={() => {
+                    if (!relatedTransaction) return
                     onClose()
-                    onSelectTransaction(tx)
+                    onSelectTransaction(relatedTransaction)
                   }}
                 >
-                  <span
-                    className={`inset-row__icon ${isCredit ? 'inset-row__icon--income' : ''}`.trim()}
-                  >
-                    {isCredit ? (
-                      <ArrowDownLeft size={16} aria-hidden="true" />
-                    ) : (
-                      <ArrowUpRight size={16} aria-hidden="true" />
-                    )}
+                  <span className={`inset-row__icon ${isPositive ? 'inset-row__icon--income' : ''}`.trim()}>
+                    {isPositive ? <ArrowDownLeft size={16} aria-hidden="true" /> : <ArrowUpRight size={16} aria-hidden="true" />}
                   </span>
                   <div className="inset-row__center">
-                    <span className="inset-row__title">{tx.title}</span>
-                    <span className="inset-row__sub">
-                      {`${formatShortDatePtBR(tx.date)} · ${CATEGORY_LABELS[tx.category]}`}
-                    </span>
+                    <span className="inset-row__title">{item.description}</span>
+                    <span className="inset-row__sub">{formatShortDatePtBR(item.date)} · {item.kind === 'credit' ? 'Crédito' : item.kind === 'usage' ? 'Utilização' : item.kind === 'expiration' ? 'Expiração' : 'Ajuste'}</span>
                   </div>
                   <div className="inset-row__right">
-                    <span
-                      className={`inset-row__amount ${isCredit ? 'inset-row__amount--positive' : ''}`.trim()}
-                    >
-                      {`${isCredit ? '+' : '-'}${formatBRL(tx.amountCents, privacyHidden)}`}
+                    <span className={`inset-row__amount ${isPositive ? 'inset-row__amount--positive' : ''}`.trim()}>
+                      {`${sign}${formatBRL(Math.abs(item.amountCents), privacyHidden)}`}
                     </span>
                   </div>
                 </button>
