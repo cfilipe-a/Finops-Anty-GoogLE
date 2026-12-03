@@ -1,10 +1,10 @@
-import type { CreditCard, CardPurchase, CardInstallment, CardInvoice, InvoicePayment, CardAdjustment } from '../models/card'
+import type { CreditCard, CardPurchase, CardInstallment, CardInvoice, InvoicePayment, CardAdjustment, InvoiceCycleStatus } from '../models/card'
 import type { BusinessHistoryEvent } from '../models/history'
 import type { RefundRecord } from '../models/corrections'
 import type { FinanceLedgerState, LedgerOperationOutcome } from '../models/ledger'
 import { getCardInvoiceDates, getPurchaseInvoiceMonth } from '../calculations/cardInvoices'
 import { parseCalendarDate, parseYearMonth, addMonths } from '../primitives/calendar'
-import { allocateInstallments, formatCentsPtBR, sumCents, toPositiveCents } from '../primitives/money'
+import { allocateInstallments, formatCentsPtBR, sumCents, toPositiveCents, toSafeCents } from '../primitives/money'
 import type { DomainError, OperationContext } from '../primitives/result'
 import { domainError, opErr, opOk } from '../primitives/result'
 import { validateOperationContext } from '../validations/accountValidators'
@@ -319,4 +319,67 @@ export function registerCardPurchaseRefund(
   const history = event(ctx, 'refund', refund.id, 'refunded', refund.eventDate,
     `Crédito de reembolso de ${formatCentsPtBR(refund.amountCents)} na fatura ${month.value} do cartão ${card.name}.`, purchase.id)
   return finish({ ...state, refunds: [...state.refunds, refund], historyEvents: [...state.historyEvents, history] }, refund, history)
+}
+
+export function setInvoiceCycleStatus(
+  state: FinanceLedgerState,
+  cardId: string,
+  invoiceMonth: string,
+  status: InvoiceCycleStatus,
+  ctx: OperationContext,
+): LedgerOperationOutcome<CardInvoice> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const card = state.cards.find((item) => item.id === cardId)
+  const month = parseYearMonth(invoiceMonth, 'invoiceMonth')
+  if (!card) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { entityType: 'card', entityId: cardId }))
+  if (!month.ok) return opErr(month.errors)
+  if (status !== 'open' && status !== 'closed') return opErr(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Status de ciclo inválido.', { field: 'status' }))
+  const ensured = ensureInvoice(state, card, month.value, ctx)
+  const updated: CardInvoice = { ...ensured.invoice, cycleStatusOverride: status, updatedAt: ctx.nowIso }
+  const history = event(ctx, 'card_invoice', updated.id, 'updated', updated.closingDate,
+    `Ciclo da fatura ${month.value} do cartão ${card.name} marcado como ${status === 'closed' ? 'fechado' : 'aberto'}.`)
+  return finish({
+    ...state,
+    cardInvoices: ensured.invoices.map((item) => item.id === updated.id ? updated : item),
+    historyEvents: [...state.historyEvents, history],
+  }, updated, history)
+}
+
+export interface RecordInvoiceReconciliationInput {
+  readonly cardId: string
+  readonly invoiceMonth: string
+  readonly discrepancyCents: number
+  readonly note?: string
+}
+
+/** Stores a reconciliation difference for review; it never creates an expense or changes invoice debt. */
+export function recordInvoiceReconciliation(
+  state: FinanceLedgerState,
+  input: RecordInvoiceReconciliationInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<CardInvoice> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const card = state.cards.find((item) => item.id === input.cardId)
+  const month = parseYearMonth(input.invoiceMonth, 'invoiceMonth')
+  const discrepancy = toSafeCents(input.discrepancyCents, 'discrepancyCents')
+  if (!card) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { entityType: 'card', entityId: input.cardId }))
+  if (!month.ok) return opErr(month.errors)
+  if (!discrepancy.ok) return opErr(discrepancy.errors)
+  const ensured = ensureInvoice(state, card, month.value, ctx)
+  const note = input.note?.trim() || undefined
+  const updated: CardInvoice = {
+    ...ensured.invoice,
+    reconciliationDiscrepancyCents: discrepancy.value,
+    notes: note ?? ensured.invoice.notes,
+    updatedAt: ctx.nowIso,
+  }
+  const history = event(ctx, 'card_invoice', updated.id, 'adjusted', updated.closingDate,
+    `Divergência de conciliação registrada na fatura ${month.value}: ${formatCentsPtBR(discrepancy.value)}. Nenhum lançamento financeiro foi criado.`)
+  return finish({
+    ...state,
+    cardInvoices: ensured.invoices.map((item) => item.id === updated.id ? updated : item),
+    historyEvents: [...state.historyEvents, history],
+  }, updated, history)
 }
