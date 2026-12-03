@@ -41,7 +41,7 @@ export function getCardInvoiceDates(
     return err(domainError('CALENDAR_INVALID_DAY_OF_MONTH', 'Dias de fechamento e vencimento devem estar entre 1 e 31.'))
   }
   const closingDate = buildCalendarDate(cycleMonth, closingDay as DayOfMonth)
-  const dueMonth = dueDay > closingDay ? cycleMonth : addMonths(cycleMonth, 1)
+  const dueMonth = dueDay > closingDay ? ok(cycleMonth) : addMonths(cycleMonth, 1)
   if (!dueMonth.ok) return err(dueMonth.errors)
   return ok({
     closingDate,

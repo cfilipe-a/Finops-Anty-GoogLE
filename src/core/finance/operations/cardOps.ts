@@ -210,10 +210,8 @@ export function addInvoicePayment(state: FinanceLedgerState, input: AddInvoicePa
   if (!month.ok) errors.push(...month.errors)
   if (!amount.ok) errors.push(...amount.errors)
   if (!date.ok) errors.push(...date.errors)
-  let accountId: string | undefined
   if (input.source.type === 'account') {
-    accountId = input.source.accountId
-    const account = state.accounts.find((item) => item.id === accountId)
+    const account = state.accounts.find((item) => item.id === input.source.accountId)
     if (!account || account.group === 'benefit' || account.status !== 'active') errors.push(domainError('CARD_INVOICE_PAYMENT_ACCOUNT_INVALID', 'Pagamento exige conta ativa que não seja benefício.', { field: 'source.accountId' }))
     else if (date.ok && date.value < account.referenceDate) errors.push(domainError('CALENDAR_DATE_ORDER_INVALID', 'Pagamento não pode anteceder a referência da conta.', { field: 'paymentDate' }))
   }
