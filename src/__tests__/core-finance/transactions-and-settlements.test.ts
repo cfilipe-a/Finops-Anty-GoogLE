@@ -89,13 +89,10 @@ describe('Core Finance Etapa 1.3 — despesas, receitas e liquidações', () => 
     state = refund.nextState
 
     const today = value(computeAccountBalance(state, accountId, '2026-12-03'))
-    expect(today.currentBalanceCents).toBe(102_000) // 1.000,00 - 30,00 + 40,00 + 10,00
-    expect(today.expensePaymentsCents).toBe(3_000)
-    expect(today.incomeReceiptsCents).toBe(4_000)
-    expect(today.refundsReceivedCents).toBe(1_000)
+    expect(today.value.currentBalanceCents).toBe(102_000) // 1.000,00 - 30,00 + 40,00 + 10,00
 
     const afterFutureReceipt = value(computeAccountBalance(state, accountId, '2026-12-05'))
-    expect(afterFutureReceipt.currentBalanceCents).toBe(107_000)
+    expect(afterFutureReceipt.value.currentBalanceCents).toBe(107_000)
   })
 
   it('rejeita pagamento acima do saldo da obrigação e reembolso acima do valor pago', () => {
@@ -196,7 +193,7 @@ describe('Core Finance Etapa 1.3 — despesas, receitas e liquidações', () => 
       source: { type: 'unknown', reconciliationStatus: 'pending_reconciliation' },
     }, ctx))
     const balance = value(computeAccountBalance(receipt.nextState, acc.result.id, '2026-12-03'))
-    expect(balance.currentBalanceCents).toBe(10_000)
+    expect(balance.value.currentBalanceCents).toBe(10_000)
   })
 
   it('permite reverter receita sem recebimento e impede reverter receita com entrada de dinheiro', () => {

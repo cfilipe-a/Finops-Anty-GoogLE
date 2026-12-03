@@ -29,9 +29,6 @@ export interface AccountBalanceSnapshot {
   readonly transfersInCents: SafeCents
   readonly transfersOutCents: SafeCents
   readonly adjustmentsNetCents: SafeCents
-  readonly expensePaymentsCents: SafeCents
-  readonly incomeReceiptsCents: SafeCents
-  readonly refundsReceivedCents: SafeCents
   readonly currentBalanceCents: SafeCents
   readonly activeReservesCents: SafeCents
   /**
@@ -130,9 +127,6 @@ function buildAccountSnapshot(
     transfersInCents: acc.transfersIn,
     transfersOutCents: acc.transfersOut,
     adjustmentsNetCents: acc.adjustmentsNet,
-    expensePaymentsCents: acc.expensePayments,
-    incomeReceiptsCents: acc.incomeReceipts,
-    refundsReceivedCents: acc.refundsReceived,
     currentBalanceCents: currentRes.value,
     activeReservesCents: acc.activeReserves,
     availableBalanceCents,
