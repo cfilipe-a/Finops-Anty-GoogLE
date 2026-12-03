@@ -234,3 +234,57 @@ export function cancelFinancialMovementForSession(
   )
   return applyFinanceOperation(session, operation)
 }
+
+/** Adds a partial settlement to an existing expense or income without replacing history. */
+export function addFinancialSettlement(
+  ledger: FinanceLedgerState,
+  movementId: string,
+  amountCents: number,
+  accountId: string,
+  date: string,
+  ctx: OperationContext,
+): LedgerOperationOutcome<FinanceLedgerState> {
+  const expense = ledger.expenses.find((item) => item.id === movementId)
+  if (expense) {
+    const result = addExpensePayment(ledger, {
+      obligationId: expense.id,
+      amountCents,
+      date,
+      source: { type: 'account', accountId },
+    }, ctx)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  const income = ledger.incomes.find((item) => item.id === movementId)
+  if (income) {
+    const result = addIncomeReceipt(ledger, {
+      obligationId: income.id,
+      amountCents,
+      date,
+      source: { type: 'account', accountId },
+    }, ctx)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Despesa ou receita não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
+}
+
+/** Adds a settlement and commits it atomically to the selected session. */
+export function addFinancialSettlementForSession(
+  session: FinanceSessionState,
+  movementId: string,
+  amountCents: number,
+  accountId: string,
+  date: string,
+  ctx: OperationContext,
+): FinanceSessionTransition<FinanceLedgerState> {
+  const operation = addFinancialSettlement(
+    getActiveFinanceLedger(session),
+    movementId,
+    amountCents,
+    accountId,
+    date,
+    ctx,
+  )
+  return applyFinanceOperation(session, operation)
+}
