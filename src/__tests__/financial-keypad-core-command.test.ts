@@ -117,3 +117,4 @@ describe('executeFinancialKeypadCommand', () => {
     expect(result.state.userLedger.expenses).toHaveLength(1)
     expect(result.state.demoLedger).toBe(initial.demoLedger)
   })
+})
