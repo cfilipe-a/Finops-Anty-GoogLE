@@ -2,7 +2,7 @@ import type { CreditCard, CardPurchase, CardInstallment, CardInvoice, InvoicePay
 import type { BusinessHistoryEvent } from '../models/history'
 import type { RefundRecord } from '../models/corrections'
 import type { FinanceLedgerState, LedgerOperationOutcome } from '../models/ledger'
-import { getCardInvoiceDates, getPurchaseInvoiceMonth } from '../calculations/cardInvoices'
+import { calculateInvoiceSummary, getCardInvoiceDates, getPurchaseInvoiceMonth } from '../calculations/cardInvoices'
 import { parseCalendarDate, parseYearMonth, addMonths } from '../primitives/calendar'
 import { allocateInstallments, formatCentsPtBR, sumCents, toPositiveCents, toSafeCents } from '../primitives/money'
 import type { DomainError, OperationContext } from '../primitives/result'
@@ -442,6 +442,17 @@ export function archiveCreditCard(
   const current = state.cards.find(item => item.id === input.cardId)
   if (!current) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { field: 'cardId', entityType: 'card', entityId: input.cardId }))
   if (current.status === 'archived') return opErr(domainError('TRANSACTION_NOT_ACTIVE', 'Cartão já está arquivado.', { entityType: 'card', entityId: current.id }))
+  const invoiceMonths = new Set([
+    ...state.cardInstallments.filter(item => item.cardId === current.id && item.lifecycleStatus === 'active').map(item => item.invoiceMonth),
+    ...state.cardInvoices.filter(item => item.cardId === current.id).map(item => item.cycleMonth),
+  ])
+  for (const month of invoiceMonths) {
+    const invoice = calculateInvoiceSummary(state, current.id, month, ctx.referenceToday)
+    if (!invoice.ok) return opErr(invoice.errors)
+    if (invoice.value.remainingCents > ZERO_CENTS) {
+      return opErr(domainError('TRANSACTION_HAS_SETTLEMENTS', 'Não é possível arquivar um cartão com faturas em aberto. Quite as faturas antes de arquivar.', { entityType: 'card', entityId: current.id, details: { invoiceMonth: month, remainingCents: invoice.value.remainingCents } }))
+    }
+  }
   const archived: CreditCard = { ...current, status: 'archived', archivedAt: ctx.nowIso, updatedAt: ctx.nowIso }
   const history = event(ctx, 'card', current.id, 'archived', ctx.referenceToday, `Cartão "${current.name}" arquivado.${input.reason ? ' Motivo: ' + input.reason : ''}`)
   return finish({ ...state, cards: state.cards.map(item => item.id === current.id ? archived : item), historyEvents: [...state.historyEvents, history] }, archived, history)
