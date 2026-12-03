@@ -33,6 +33,7 @@ import type {
   CreditCard,
   Goal,
   BenefitLedgerEntry,
+  BenefitCycleClosure,
   OrganizationalReserve,
   RecurrenceSeries,
   MonthlyBudget,
@@ -42,10 +43,6 @@ import type {
   LedgerOperationOutcome,
   OperationContext,
 } from '../../core/finance'
-
-export type FinanceAdministrationResult =
-  | { readonly ok: true; readonly nextState: FinanceLedgerState; readonly result: unknown }
-  | { readonly ok: false; readonly errors: LedgerOperationOutcome['errors'] }
 
 /** Administrative commands are thin adapters: validation and business rules remain in Core. */
 export function executeAccountCommand(
@@ -78,11 +75,11 @@ export function executeBenefitCommand(
     | { readonly type: 'adjust'; readonly input: AdjustBenefitBalanceInput }
     | { readonly type: 'close-cycle'; readonly input: CloseBenefitCycleInput },
   context: OperationContext,
-): LedgerOperationOutcome<BenefitLedgerEntry | ReturnType<typeof closeBenefitCycle> extends LedgerOperationOutcome<infer T> ? T : never> {
+): LedgerOperationOutcome<BenefitLedgerEntry | BenefitCycleClosure> {
   switch (command.type) {
     case 'credit': return addBenefitCredit(ledger, command.input, context)
     case 'adjust': return adjustBenefitBalance(ledger, command.input, context)
-    case 'close-cycle': return closeBenefitCycle(ledger, command.input, context) as LedgerOperationOutcome<BenefitLedgerEntry | ReturnType<typeof closeBenefitCycle> extends LedgerOperationOutcome<infer T> ? T : never>
+    case 'close-cycle': return closeBenefitCycle(ledger, command.input, context)
   }
 }
 
