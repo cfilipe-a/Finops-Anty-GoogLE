@@ -112,7 +112,7 @@ export function registerBalanceAdjustment(
     return opErr(errors)
   }
 
-  const currentSnapRes = computeAccountBalance(state, account.id)
+  const currentSnapRes = computeAccountBalance(state, account.id, ctx.referenceToday)
   if (!currentSnapRes.ok) return opErr(currentSnapRes.errors)
 
   const previousBalanceCents = currentSnapRes.value.currentBalanceCents
@@ -197,7 +197,7 @@ export function registerBalanceAdjustment(
   const integrity = validateLedgerIntegrity(nextState)
   if (!integrity.ok) return opErr(integrity.errors)
 
-  const balancesCheck = computeConsolidatedBalances(nextState)
+  const balancesCheck = computeConsolidatedBalances(nextState, ctx.referenceToday)
   if (!balancesCheck.ok) return opErr(balancesCheck.errors)
 
   return opOk(nextState, adjustment, [historyEvent])

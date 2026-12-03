@@ -332,7 +332,7 @@ export function archiveAccount(
     )
   }
 
-  const balanceRes = computeAccountBalance(state, existing.id)
+  const balanceRes = computeAccountBalance(state, existing.id, ctx.referenceToday)
   if (!balanceRes.ok) return opErr(balanceRes.errors)
   const residualCents = balanceRes.value.currentBalanceCents
 
