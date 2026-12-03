@@ -322,8 +322,9 @@ function addSettlement(
   if (!date.ok) errors.push(...date.errors)
 
   if (input.source.type === 'account' && date.ok) {
+    const sourceAccountId = input.source.accountId
     errors.push(...validateCashAccount(
-      state.accounts.find((account) => account.id === input.source.accountId),
+      state.accounts.find((account) => account.id === sourceAccountId),
       date.value,
       'source.accountId',
     ))
