@@ -1,0 +1,178 @@
+import {
+  addExpensePayment,
+  addIncomeReceipt,
+  createCardPurchase,
+  createExpense,
+  createIncome,
+  createTransfer,
+  opErr,
+  opOk,
+  updateExpense,
+  updateIncome,
+  type FinanceLedgerState,
+  type LedgerOperationOutcome,
+  type OperationContext,
+} from '../../core/finance'
+import type { SaveTransactionPayload } from '../../app/sheets/FinancialKeypadSheet'
+
+function fail(
+  errors: Parameters<typeof opErr<FinanceLedgerState>>[0],
+): LedgerOperationOutcome<FinanceLedgerState> {
+  return opErr<FinanceLedgerState>(errors)
+}
+
+/**
+ * Executes the quick-entry form as a single atomic Core command.
+ *
+ * Multi-step entries (create + initial settlement) are staged locally and only returned
+ * as a new ledger when every Core operation succeeds. A failure never leaks a partially
+ * created obligation into the active session.
+ */
+export function executeFinancialKeypadCommand(
+  ledger: FinanceLedgerState,
+  payload: SaveTransactionPayload,
+  ctx: OperationContext,
+): LedgerOperationOutcome<FinanceLedgerState> {
+  if (payload.kind === 'expense') {
+    if (payload.editingId) {
+      const updated = updateExpense(ledger, {
+        expenseId: payload.editingId,
+        description: payload.title,
+        amountCents: payload.amountCents,
+        eventDate: payload.date,
+        categoryId: payload.category,
+        expectedAccountId: payload.accountId ?? null,
+        notes: payload.notes ?? null,
+      }, ctx)
+      return updated.ok ? opOk(updated.nextState, updated.nextState, updated.historyEvents) : fail(updated.errors)
+    }
+
+    const created = createExpense(ledger, {
+      description: payload.title,
+      amountCents: payload.amountCents,
+      eventDate: payload.date,
+      dueDate: payload.date,
+      categoryId: payload.category,
+      expectedAccountId: payload.accountId,
+      notes: payload.notes,
+    }, ctx)
+    if (!created.ok) return fail(created.errors)
+
+    if (payload.settlementMode === 'pending') {
+      return opOk(created.nextState, created.nextState, created.historyEvents)
+    }
+    if (!payload.accountId) {
+      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione a conta usada no pagamento inicial.', field: 'accountId' }])
+    }
+    const amountCents = payload.settlementMode === 'partial' ? payload.partialCents : payload.amountCents
+    const settled = addExpensePayment(created.nextState, {
+      obligationId: created.result.id,
+      amountCents,
+      date: payload.date,
+      source: { type: 'account', accountId: payload.accountId },
+    }, ctx)
+    if (!settled.ok) return fail(settled.errors)
+    return opOk(settled.nextState, settled.nextState, [...created.historyEvents, ...settled.historyEvents])
+  }
+
+  if (payload.kind === 'income') {
+    if (payload.editingId) {
+      const updated = updateIncome(ledger, {
+        incomeId: payload.editingId,
+        description: payload.title,
+        amountCents: payload.amountCents,
+        expectedDate: payload.date,
+        categoryId: payload.category,
+        expectedAccountId: payload.accountId ?? null,
+        notes: payload.notes ?? null,
+      }, ctx)
+      return updated.ok ? opOk(updated.nextState, updated.nextState, updated.historyEvents) : fail(updated.errors)
+    }
+
+    const created = createIncome(ledger, {
+      description: payload.title,
+      amountCents: payload.amountCents,
+      expectedDate: payload.date,
+      categoryId: payload.category,
+      expectedAccountId: payload.accountId,
+      notes: payload.notes,
+    }, ctx)
+    if (!created.ok) return fail(created.errors)
+
+    if (payload.settlementMode === 'pending') {
+      return opOk(created.nextState, created.nextState, created.historyEvents)
+    }
+    if (!payload.accountId) {
+      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione a conta de destino do recebimento.', field: 'accountId' }])
+    }
+    const amountCents = payload.settlementMode === 'partial' ? payload.partialCents : payload.amountCents
+    const received = addIncomeReceipt(created.nextState, {
+      obligationId: created.result.id,
+      amountCents,
+      date: payload.date,
+      source: { type: 'account', accountId: payload.accountId },
+    }, ctx)
+    if (!received.ok) return fail(received.errors)
+    return opOk(received.nextState, received.nextState, [...created.historyEvents, ...received.historyEvents])
+  }
+
+  if (payload.kind === 'transfer') {
+    if (payload.editingId) {
+      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'A edição de transferências será habilitada após a operação de atualização específica no Core.' }])
+    }
+    if (!payload.accountId || !payload.destinationAccountId) {
+      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione as contas de origem e destino da transferência.' }])
+    }
+    const created = createTransfer(ledger, {
+      originAccountId: payload.accountId,
+      destinationAccountId: payload.destinationAccountId,
+      amountCents: payload.amountCents,
+      eventDate: payload.date,
+      description: payload.title,
+    }, ctx)
+    return created.ok ? opOk(created.nextState, created.nextState, created.historyEvents) : fail(created.errors)
+  }
+
+  if (payload.kind === 'card') {
+    if (payload.editingId) {
+      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'A edição de compras parceladas será habilitada com a operação específica de alteração de compra no cartão.' }])
+    }
+    if (!payload.cardId) {
+      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione o cartão de crédito.' }])
+    }
+    const created = createCardPurchase(ledger, {
+      cardId: payload.cardId,
+      description: payload.title,
+      totalAmountCents: payload.amountCents,
+      purchaseDate: payload.date,
+      categoryId: payload.category,
+      installmentCount: Math.max(1, payload.installments),
+      notes: payload.notes,
+    }, ctx)
+    return created.ok ? opOk(created.nextState, created.nextState, created.historyEvents) : fail(created.errors)
+  }
+
+  return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Tipo de movimentação não suportado.' }])
+}
+
+export function cancelFinancialMovement(
+  ledger: FinanceLedgerState,
+  movementId: string,
+  ctx: OperationContext,
+): LedgerOperationOutcome<FinanceLedgerState> {
+  const expense = ledger.expenses.find((item) => item.id === movementId)
+  if (expense) {
+    const result = importCancelExpense(ledger, expense.id, ctx)
+    return result.ok ? opOk(result.nextState, result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  const income = ledger.incomes.find((item) => item.id === movementId)
+  if (income) {
+    const result = importCancelIncome(ledger, income.id, ctx)
+    return result.ok ? opOk(result.nextState, result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Movimentação não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
+}
+
+import { cancelExpense as importCancelExpense, cancelIncome as importCancelIncome } from '../../core/finance'
