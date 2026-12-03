@@ -4,22 +4,31 @@ import {
   createCardPurchase,
   createExpense,
   createIncome,
+  cancelExpense as importCancelExpense,
+  cancelIncome as importCancelIncome,
   createTransfer,
   opErr,
-  opOk,
   updateExpense,
   updateIncome,
   type DomainError,
   type FinanceLedgerState,
   type LedgerOperationOutcome,
   type OperationContext,
+  type BusinessHistoryEvent,
 } from '../../core/finance'
 import type { SaveTransactionPayload } from '../../app/sheets/FinancialKeypadSheet'
+
+function success(
+  nextState: FinanceLedgerState,
+  historyEvents: readonly BusinessHistoryEvent[],
+): LedgerOperationOutcome<FinanceLedgerState> {
+  return { ok: true, nextState, result: nextState, historyEvents }
+}
 
 function fail(
   errors: readonly DomainError[],
 ): LedgerOperationOutcome<FinanceLedgerState> {
-  return opErr<FinanceLedgerState>(errors)
+  return { ok: false, errors }
 }
 
 /**
@@ -45,7 +54,7 @@ export function executeFinancialKeypadCommand(
         expectedAccountId: payload.accountId ?? null,
         notes: payload.notes ?? null,
       }, ctx)
-      return updated.ok ? opOk(updated.nextState, updated.nextState, updated.historyEvents) : fail(updated.errors)
+      return updated.ok ? success(updated.nextState, updated.historyEvents) : fail(updated.errors)
     }
 
     const created = createExpense(ledger, {
@@ -60,7 +69,7 @@ export function executeFinancialKeypadCommand(
     if (!created.ok) return fail(created.errors)
 
     if (payload.settlementMode === 'pending') {
-      return opOk(created.nextState, created.nextState, created.historyEvents)
+      return success(created.nextState, created.historyEvents)
     }
     if (!payload.accountId) {
       return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione a conta usada no pagamento inicial.', field: 'accountId' }])
@@ -73,7 +82,7 @@ export function executeFinancialKeypadCommand(
       source: { type: 'account', accountId: payload.accountId },
     }, ctx)
     if (!settled.ok) return fail(settled.errors)
-    return opOk(settled.nextState, settled.nextState, [...created.historyEvents, ...settled.historyEvents])
+    return success(settled.nextState, [...created.historyEvents, ...settled.historyEvents])
   }
 
   if (payload.kind === 'income') {
@@ -101,7 +110,7 @@ export function executeFinancialKeypadCommand(
     if (!created.ok) return fail(created.errors)
 
     if (payload.settlementMode === 'pending') {
-      return opOk(created.nextState, created.nextState, created.historyEvents)
+      return success(created.nextState, created.historyEvents)
     }
     if (!payload.accountId) {
       return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione a conta de destino do recebimento.', field: 'accountId' }])
@@ -114,7 +123,7 @@ export function executeFinancialKeypadCommand(
       source: { type: 'account', accountId: payload.accountId },
     }, ctx)
     if (!received.ok) return fail(received.errors)
-    return opOk(received.nextState, received.nextState, [...created.historyEvents, ...received.historyEvents])
+    return success(received.nextState, [...created.historyEvents, ...received.historyEvents])
   }
 
   if (payload.kind === 'transfer') {
@@ -164,7 +173,7 @@ export function cancelFinancialMovement(
   const expense = ledger.expenses.find((item) => item.id === movementId)
   if (expense) {
     const result = importCancelExpense(ledger, expense.id, ctx)
-    return result.ok ? opOk(result.nextState, result.nextState, result.historyEvents) : fail(result.errors)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
   }
 
   const income = ledger.incomes.find((item) => item.id === movementId)
@@ -176,4 +185,3 @@ export function cancelFinancialMovement(
   return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Movimentação não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
 }
 
-import { cancelExpense as importCancelExpense, cancelIncome as importCancelIncome } from '../../core/finance'
