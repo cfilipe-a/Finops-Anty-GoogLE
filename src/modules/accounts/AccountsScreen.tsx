@@ -40,7 +40,7 @@ export const formatMonthLabel = (month: string) => {
   return names[Number(month.slice(5, 7)) - 1] ?? month
 }
 
-function AccountsScreen({
+export function AccountsScreen({
   selectedMonth,
   privacyHidden,
   accounts,
@@ -74,7 +74,7 @@ function AccountsScreen({
   const showVaults =
     (section === 'summary' && vaultAccounts.length > 0) || section === 'vault'
   const showCards =
-    (section === 'summary' && summary.cards.length > 0) || section === 'card'
+    (section === 'summary' && accounts.cards.length > 0) || section === 'card'
   const showBenefits =
     (section === 'summary' && benefitAccounts.length > 0) ||
     section === 'benefit'
@@ -130,7 +130,7 @@ function AccountsScreen({
                 Benefícios (separados)
               </span>
               <span className="submetric-pill__val">
-                {formatBRL(summary.benefitsBalanceCents, privacyHidden)}
+                {formatBRL(accounts.benefitsBalanceCents, privacyHidden)}
               </span>
             </div>
           ) : null}
@@ -157,7 +157,7 @@ function AccountsScreen({
 
       {/* Credit Cards Section (Debt & Limit — never operational cash balance) */}
       {showCards ? (
-        summary.cards.length === 0 ? (
+        accounts.cards.length === 0 ? (
           <EmptyState
             id="empty-state-accounts-card"
             icon={CreditCard}
@@ -181,7 +181,7 @@ function AccountsScreen({
             </div>
 
             <div className="cards-stack">
-              {summary.cards.map((card) => (
+              {accounts.cards.map((card) => (
                 <div key={card.id} className="credit-hero-card">
                   <div className="wallet-snap-card__top">
                     <div className="inline-row">
@@ -334,7 +334,7 @@ function AccountsScreen({
                       key={acc.id}
                       type="button"
                       className="inset-row"
-                      onClick={() => onEditAccount(acc)}
+                      onClick={() => onEditAccount(acc.id)}
                     >
                       <span className="inset-row__icon inset-row__icon--amber">
                         <Lock size={18} aria-hidden="true" />
