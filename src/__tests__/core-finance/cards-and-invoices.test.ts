@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addInvoicePayment, calculateInvoiceSummary, computeAccountBalance,
   createAccount, createCreditCard, createCardPurchase, createEmptyLedgerState,
-  moveCardPurchaseToInvoiceMonth,
+  moveCardPurchaseToInvoiceMonth, registerCardPurchaseRefund,
 } from '../../core/finance'
 import type { CalendarDate, IsoTimestamp, OperationContext } from '../../core/finance'
 function context(): OperationContext {
@@ -52,4 +52,21 @@ describe('Core Finance Etapa 1.4 — cartões e faturas', () => {
     expect(summary.value.paymentStatus).toBe('partial')
     expect(summary.value.remainingCents).toBe(6000)
   })
+})
+
+it('lança reembolso de compra como crédito na fatura e limita o total reembolsado', () => {
+  const ctx = context()
+  const card = value(createCreditCard(createEmptyLedgerState(), { name: 'Cartão', last4: '1234', closingDay: 10, dueDay: 20 }, ctx))
+  const purchase = value(createCardPurchase(card.nextState, { cardId: card.result.id, description: 'Produto devolvido', totalAmountCents: 10000, purchaseDate: '2026-12-05' }, ctx))
+  const refund = value(registerCardPurchaseRefund(purchase.nextState, {
+    purchaseId: purchase.result.id, cardId: card.result.id, invoiceMonth: '2026-12',
+    amountCents: 2500, eventDate: '2026-12-15', reason: 'Devolução parcial',
+  }, ctx))
+  const summary = value(calculateInvoiceSummary(refund.nextState, card.result.id, '2026-12', '2026-12-20'))
+  expect(summary.value.totalCents).toBe(7500)
+  const excessive = registerCardPurchaseRefund(refund.nextState, {
+    purchaseId: purchase.result.id, cardId: card.result.id, invoiceMonth: '2026-12',
+    amountCents: 8000, eventDate: '2026-12-16', reason: 'Tentativa acima do original',
+  }, ctx)
+  expect(excessive.ok).toBe(false)
 })
