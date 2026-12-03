@@ -124,3 +124,64 @@ export function cancelRecurrenceOccurrence(state: FinanceLedgerState, input: Can
   const occurrences = existing ? state.recurrenceOccurrences.map(item => item.id === existing.id ? occurrence : item) : [...state.recurrenceOccurrences, occurrence]
   return finish({ ...state, expenses, incomes, recurrenceOccurrences: occurrences, historyEvents: [...state.historyEvents, ev] }, occurrence, ev)
 }
+
+
+export interface UpdateRecurrenceInput {
+  readonly recurrenceId: string
+  readonly kind?: RecurrenceSeries['kind']
+  readonly description?: string
+  readonly amountCents?: number
+  readonly frequency?: RecurrenceSeries['frequency']
+  readonly startDate?: string
+  readonly endDate?: string | null
+  readonly dayOfMonth?: number | null
+  readonly categoryId?: string | null
+  readonly expectedAccountId?: string | null
+  readonly notes?: string | null
+}
+
+/** Updates recurrence terms while preserving its identity, status and processed occurrences. */
+export function updateRecurrenceSeries(
+  state: FinanceLedgerState,
+  input: UpdateRecurrenceInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<RecurrenceSeries> {
+  const contextError = validateContext(ctx)
+  if (contextError) return opErr(contextError)
+  const current = state.recurrences.find(item => item.id === input.recurrenceId)
+  if (!current) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Recorrência não encontrada.', { entityType: 'recurrence', entityId: input.recurrenceId }))
+  if (current.status === 'ended') return opErr(domainError('TRANSACTION_NOT_ACTIVE', 'Recorrência encerrada não pode ser editada.', { entityType: 'recurrence', entityId: current.id }))
+  const description = input.description === undefined ? current.description : input.description.trim()
+  const amount = input.amountCents === undefined ? toPositiveCents(current.amountCents, 'amountCents') : toPositiveCents(input.amountCents, 'amountCents')
+  const start = input.startDate === undefined ? parseCalendarDate(current.startDate, 'startDate') : parseCalendarDate(input.startDate, 'startDate')
+  const endValue = input.endDate === undefined ? current.endDate : input.endDate ?? undefined
+  const end = endValue ? parseCalendarDate(endValue, 'endDate') : null
+  const dayValue = input.dayOfMonth === undefined ? current.dayOfMonth : input.dayOfMonth ?? undefined
+  const day = dayValue === undefined ? null : parseDayOfMonth(dayValue, 'dayOfMonth')
+  const expectedAccountId = input.expectedAccountId === undefined ? current.expectedAccountId : input.expectedAccountId ?? undefined
+  const errors: DomainError[] = []
+  if (!description) errors.push(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Descrição da recorrência é obrigatória.', { field: 'description' }))
+  if (!amount.ok) errors.push(...amount.errors)
+  if (!start.ok) errors.push(...start.errors)
+  if (end && !end.ok) errors.push(...end.errors)
+  if (day && !day.ok) errors.push(...day.errors)
+  if (end?.ok && start.ok && end.value < start.value) errors.push(domainError('CALENDAR_DATE_ORDER_INVALID', 'Fim da recorrência não pode anteceder o início.', { field: 'endDate' }))
+  if (expectedAccountId && !state.accounts.some(item => item.id === expectedAccountId && item.status === 'active' && item.group !== 'benefit')) errors.push(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Conta prevista não encontrada ou não permitida.', { field: 'expectedAccountId' }))
+  if (errors.length || !amount.ok || !start.ok || (end && !end.ok) || (day && !day.ok)) return opErr(errors)
+  const updated: RecurrenceSeries = {
+    ...current,
+    kind: input.kind ?? current.kind,
+    description,
+    amountCents: amount.value,
+    frequency: input.frequency ?? current.frequency,
+    startDate: start.value,
+    endDate: end?.ok ? end.value : undefined,
+    dayOfMonth: day?.ok ? day.value : undefined,
+    categoryId: input.categoryId === undefined ? current.categoryId : input.categoryId,
+    expectedAccountId,
+    notes: input.notes === undefined ? current.notes : input.notes?.trim() || undefined,
+    updatedAt: ctx.nowIso,
+  }
+  const ev = history(ctx, 'recurrence', current.id, 'updated', ctx.referenceToday, 'Recorrência atualizada: ' + updated.description + '.')
+  return finish({ ...state, recurrences: state.recurrences.map(item => item.id === current.id ? updated : item), historyEvents: [...state.historyEvents, ev] }, updated, ev)
+}
