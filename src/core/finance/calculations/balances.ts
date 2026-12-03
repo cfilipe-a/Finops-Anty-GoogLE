@@ -250,6 +250,24 @@ function collectAccountAccumulators(
     acc.refundsReceived = next.value
   }
 
+
+  // Stage 1.4 invoice payments: only known account sources reduce cash balances.
+  for (const payment of state.invoicePayments) {
+    if (
+      payment.lifecycleStatus !== 'active' ||
+      payment.source.type !== 'account' ||
+      (asOfDate !== undefined && payment.paymentDate > asOfDate)
+    ) continue
+    const account = accountById.get(payment.source.accountId)
+    const acc = accMap.get(payment.source.accountId)
+    if (!account || !acc || payment.paymentDate < account.referenceDate) continue
+    const amount = toSafeCents(payment.amountCents, 'invoicePayment.amountCents')
+    if (!amount.ok) return amount
+    const next = addCents(acc.expensePayments, amount.value)
+    if (!next.ok) return next
+    acc.expensePayments = next.value
+  }
+
   for (const reserve of state.reserves) {
     if (reserve.status !== 'active') {
       continue
