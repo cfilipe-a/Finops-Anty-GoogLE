@@ -7,6 +7,7 @@ import type {
 import type { FinanceLedgerState } from '../models/ledger'
 import type { OrganizationalReserve } from '../models/planning'
 import type { SafeCents } from '../primitives/money'
+import { isValidCalendarDate } from '../primitives/calendar'
 import {
   addCents,
   subtractCents,
@@ -308,6 +309,9 @@ export function computeAccountBalance(
     )
   }
 
+  if (asOfDate !== undefined && !isValidCalendarDate(asOfDate)) {
+    return err(domainError('CALENDAR_INVALID_DATE', 'Data de referência do saldo inválida.', { field: 'asOfDate' }))
+  }
   const accumulatorsRes = collectAccountAccumulators(state, asOfDate)
   if (!accumulatorsRes.ok) return accumulatorsRes
 
@@ -319,6 +323,9 @@ export function computeConsolidatedBalances(
   state: FinanceLedgerState,
   asOfDate?: string,
 ): DomainResult<ConsolidatedBalances> {
+  if (asOfDate !== undefined && !isValidCalendarDate(asOfDate)) {
+    return err(domainError('CALENDAR_INVALID_DATE', 'Data de referência do saldo inválida.', { field: 'asOfDate' }))
+  }
   const accumulatorsRes = collectAccountAccumulators(state, asOfDate)
   if (!accumulatorsRes.ok) return accumulatorsRes
 

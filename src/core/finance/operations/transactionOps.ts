@@ -219,7 +219,7 @@ export function createExpense(
     description,
     amountCents: amount.value,
     eventDate: eventDate.value,
-    dueDate: dueDate?.value,
+    dueDate: dueDate && dueDate.ok ? dueDate.value : undefined,
     categoryId: input.categoryId ?? null,
     expectedAccountId: input.expectedAccountId,
     payments: [],
