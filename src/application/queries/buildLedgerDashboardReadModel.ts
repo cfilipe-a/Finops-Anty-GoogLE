@@ -82,6 +82,10 @@ export function buildLedgerDashboardReadModel(
   const monthCommitments: CommitmentView[] = []
   for (const expense of ledger.expenses) {
     if (expense.lifecycleStatus !== 'active' || (expense.dueDate ?? expense.eventDate).slice(0,7) !== selectedMonth) continue
+    const expectedAccount = expense.expectedAccountId
+      ? ledger.accounts.find(item => item.id === expense.expectedAccountId)
+      : undefined
+    if (expectedAccount?.group === 'benefit') continue
     const settled = expense.payments.filter(item => !item.reversedBySettlementId).reduce((sum,item) => sum + item.amountCents,0)
     const remaining = Math.max(0,expense.amountCents-settled)
     if (!remaining) continue
