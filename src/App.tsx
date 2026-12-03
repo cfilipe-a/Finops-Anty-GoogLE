@@ -290,6 +290,11 @@ export function App() {
   }
 
   const handleSaveAccount = (data: Omit<AccountRecord, 'id'>, editingId?: string) => {
+    const existingAccount = editingId ? activeLedger.accounts.find(item => item.id === editingId) : undefined
+    if (existingAccount && existingAccount.initialBalanceCents !== data.initialBalanceCents) {
+      setToastMessage('O saldo inicial é um dado histórico e não pode ser sobrescrito pelo formulário. Use um ajuste de saldo para corrigir o saldo atual.')
+      return
+    }
     const group = data.group === 'benefit' ? 'benefit' : data.group === 'vault' ? 'vault' : 'operational'
     const subtype = group === 'benefit' ? 'benefit' : group === 'vault' ? 'vault' :
       (['bank','digital','cash','manual'].includes(data.subtype) ? data.subtype : 'bank')
