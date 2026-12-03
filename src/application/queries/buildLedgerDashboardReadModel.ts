@@ -5,6 +5,7 @@ import {
   computeConsolidatedBalances,
   computeMonthlyAnalysis,
   computeUnifiedProjection,
+  buildRecurrenceSchedule,
 } from '../../core/finance'
 import type {
   FinancialSummary,
@@ -106,9 +107,26 @@ export function buildLedgerDashboardReadModel(
       isPartial:invoice.paidCents>0,isOverdue:diff<0,isUrgent:diff<0 || diff<=3,
     })
   }
-  monthCommitments.sort((a,b)=>a.date.localeCompare(b.date))
   const monthStart = `${selectedMonth}-01`
   const monthEnd = dateOf(selectedMonth,31)
+  const recurrenceSchedule = safe(buildRecurrenceSchedule(ledger, monthStart, monthEnd))
+  for (const occurrence of recurrenceSchedule) {
+    if (occurrence.kind !== 'expense' || occurrence.status !== 'scheduled') continue
+    const expectedAccount = occurrence.expectedAccountId
+      ? ledger.accounts.find(item => item.id === occurrence.expectedAccountId)
+      : undefined
+    if (expectedAccount?.group === 'benefit') continue
+    const diff = dayDiff(occurrence.scheduledDate, referenceToday)
+    monthCommitments.push({
+      id: `cm-rec-${occurrence.recurrenceId}-${occurrence.occurrenceKey}`,
+      sourceId: occurrence.recurrenceId, sourceType: 'recurrence',
+      title: occurrence.description, subtitle: 'Recorrência prevista',
+      date: occurrence.scheduledDate, amountCents: occurrence.amountCents,
+      remainingCents: occurrence.amountCents, isPartial: false,
+      isOverdue: diff < 0, isUrgent: diff < 0 || diff <= 3,
+    })
+  }
+  monthCommitments.sort((a,b)=>a.date.localeCompare(b.date))
   const project = (monthsCount: number): ProjectionMonthPoint[] => {
     const endMonthDate = new Date(Date.UTC(Number(selectedMonth.slice(0,4)),Number(selectedMonth.slice(5,7))-1+monthsCount,0))
     const end = `${endMonthDate.getUTCFullYear()}-${String(endMonthDate.getUTCMonth()+1).padStart(2,'0')}-${String(endMonthDate.getUTCDate()).padStart(2,'0')}`
@@ -130,7 +148,7 @@ export function buildLedgerDashboardReadModel(
   const checkingBalanceCents = balances.accounts.filter(item => item.group==='operational' && item.status==='active').reduce((sum,item)=>sum+item.currentBalanceCents,0)
   const vaultsBalanceCents = balances.accounts.filter(item => item.group==='vault' && item.status==='active').reduce((sum,item)=>sum+item.currentBalanceCents,0)
   const monthExpectedIncomeCents = projection3m[0]?.expectedIncomeCents ?? 0
-  const monthExpectedCommitmentsCents = monthCommitments.reduce((sum,item)=>sum+item.remainingCents,0)
+  const monthExpectedCommitmentsCents = projection3m[0]?.expectedCommitmentsCents ?? monthCommitments.reduce((sum,item)=>sum+item.remainingCents,0)
   const monthNetDeltaCents = monthExpectedIncomeCents-monthExpectedCommitmentsCents
   const budgetComparisons = budgetResults.map(item => ({
     budget: {
