@@ -1,6 +1,5 @@
 import type { FinanceLedgerState } from '../../core/finance'
 import {
-  calculateBenefitBalance,
   calculateInvoiceSummary,
   computeBudgetComparisons,
   computeConsolidatedBalances,
