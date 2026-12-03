@@ -44,7 +44,6 @@ export interface DemoWorkspaceConversion {
 
 const asDate = (value: string): CalendarDate => value as CalendarDate
 const asMonth = (value: string): YearMonth => value as YearMonth
-const asTimestamp = (value: string): IsoTimestamp => value as IsoTimestamp
 const asCents = (value: number) => value as import('../../core/finance').SafeCents
 
 function categoryId(category: string): string | null {
