@@ -417,9 +417,9 @@ export function App() {
     if (commitTransition(transition)) setToastMessage(`Reserva "${item.title}" salva`)
   }
 
-  const handleSaveBudget = (item: Omit<BudgetRecord, 'id'>, _editingId?: string) => {
+  const handleSaveBudget = (item: Omit<BudgetRecord, 'id'>, editingId?: string) => {
     const transition = executePlanningCommandForSession(financeSession, {
-      type: 'save-budget', input: { categoryId: item.category, month: item.month, limitCents: item.limitCents },
+      type: 'save-budget', input: { categoryId: item.category, month: item.month, limitCents: item.limitCents, budgetId: editingId },
     }, createOperationContext())
     if (commitTransition(transition)) setToastMessage('Orçamento salvo')
   }
