@@ -100,7 +100,6 @@ describe('executeFinancialKeypadCommand', () => {
       payments: [{ id: 'payment-existing', amountCents: 5000 }],
     })
   })
-})
 
   it('commits a quick-entry command only to the selected user session', () => {
     const initial = createFinanceSessionState({
