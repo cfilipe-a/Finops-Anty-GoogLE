@@ -305,17 +305,21 @@ export function App() {
   }
 
   const handleSaveCard = (data: Omit<CreditCardRecord, 'id'>, editingId?: string) => {
-    if (editingId) {
-      setToastMessage('A edição de cartão ainda não possui operação de atualização no Core; nenhum dado foi alterado.')
-      return
-    }
-    const transition = executeCreditCardCommandForSession(financeSession, {
-      type: 'create',
-      input: {
-        name: data.name, last4: data.last4, limitCents: data.limitCents,
-        closingDay: data.closingDay, dueDay: data.dueDay,
-      },
-    }, createOperationContext())
+    const transition = executeCreditCardCommandForSession(financeSession, editingId
+      ? {
+          type: 'update',
+          input: {
+            cardId: editingId, name: data.name, last4: data.last4,
+            limitCents: data.limitCents, closingDay: data.closingDay, dueDay: data.dueDay,
+          },
+        }
+      : {
+          type: 'create',
+          input: {
+            name: data.name, last4: data.last4, limitCents: data.limitCents,
+            closingDay: data.closingDay, dueDay: data.dueDay,
+          },
+        }, createOperationContext())
     if (commitTransition(transition)) setToastMessage(`Cartão "${data.name}" cadastrado`)
   }
 
@@ -326,8 +330,11 @@ export function App() {
     if (commitTransition(transition)) setToastMessage('Conta arquivada; registros históricos preservados')
   }
 
-  const handleDeleteCard = (_cardId: string) => {
-    setToastMessage('O Core ainda não oferece arquivamento de cartão. Nenhum registro foi excluído.')
+  const handleDeleteCard = (cardId: string) => {
+    const transition = executeCreditCardCommandForSession(financeSession, {
+      type: 'archive', input: { cardId, reason: 'Arquivamento solicitado pela interface' },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Cartão arquivado; compras e faturas preservadas')
   }
 
   const handlePayInvoice = (cardId: string, invoiceMonth: string, accountId: string, amountCents: number, date: string) => {
