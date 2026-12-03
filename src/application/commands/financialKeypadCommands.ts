@@ -180,7 +180,7 @@ export function executeFinancialKeypadCommand(
       installmentCount: Math.max(1, payload.installments),
       notes: payload.notes,
     }, ctx)
-    return created.ok ? opOk(created.nextState, created.nextState, created.historyEvents) : fail(created.errors)
+    return created.ok ? success(created.nextState, created.historyEvents) : fail(created.errors)
   }
 
   return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Tipo de movimentação não suportado.' }])
