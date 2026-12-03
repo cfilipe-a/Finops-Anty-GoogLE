@@ -1,4 +1,10 @@
 import {
+  applyFinanceOperation,
+  getActiveFinanceLedger,
+  type FinanceSessionState,
+  type FinanceSessionTransition,
+} from '../session/financeSessionState'
+import {
   addBenefitCredit,
   addInvoicePayment,
   adjustBenefitBalance,
@@ -112,4 +118,37 @@ export function executePlanningCommand(
     case 'save-budget': return saveMonthlyBudget(ledger, command.input, context)
     case 'create-recurrence': return createRecurrenceSeries(ledger, command.input, context)
   }
+}
+
+/** Session variants commit successful commands to only the selected demo/user ledger. */
+export function executeAccountCommandForSession(
+  session: FinanceSessionState,
+  command: Parameters<typeof executeAccountCommand>[1],
+  context: OperationContext,
+): FinanceSessionTransition<Account> {
+  return applyFinanceOperation(session, executeAccountCommand(getActiveFinanceLedger(session), command, context))
+}
+
+export function executeCreditCardCommandForSession(
+  session: FinanceSessionState,
+  command: Parameters<typeof executeCreditCardCommand>[1],
+  context: OperationContext,
+): FinanceSessionTransition<CreditCard | InvoicePayment> {
+  return applyFinanceOperation(session, executeCreditCardCommand(getActiveFinanceLedger(session), command, context))
+}
+
+export function executeBenefitCommandForSession(
+  session: FinanceSessionState,
+  command: Parameters<typeof executeBenefitCommand>[1],
+  context: OperationContext,
+): FinanceSessionTransition<BenefitLedgerEntry | BenefitCycleClosure> {
+  return applyFinanceOperation(session, executeBenefitCommand(getActiveFinanceLedger(session), command, context))
+}
+
+export function executePlanningCommandForSession(
+  session: FinanceSessionState,
+  command: Parameters<typeof executePlanningCommand>[1],
+  context: OperationContext,
+): FinanceSessionTransition<Goal | OrganizationalReserve | MonthlyBudget | RecurrenceSeries> {
+  return applyFinanceOperation(session, executePlanningCommand(getActiveFinanceLedger(session), command, context))
 }
