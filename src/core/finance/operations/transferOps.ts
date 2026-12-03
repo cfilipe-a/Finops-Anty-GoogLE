@@ -1,4 +1,7 @@
-import { computeConsolidatedBalances } from '../calculations/balances'
+import {
+  computeConsolidatedBalances,
+  computeLedgerUpperBoundDate,
+} from '../calculations/balances'
 import type { BusinessHistoryEvent } from '../models/history'
 import type {
   FinanceLedgerState,
@@ -161,7 +164,12 @@ export function createTransfer(
   const integrity = validateLedgerIntegrity(nextState)
   if (!integrity.ok) return opErr(integrity.errors)
 
-  const balancesCheck = computeConsolidatedBalances(nextState)
+  const upperDate = computeLedgerUpperBoundDate(
+    nextState,
+    ctx.referenceToday,
+    transfer.eventDate,
+  )
+  const balancesCheck = computeConsolidatedBalances(nextState, upperDate)
   if (!balancesCheck.ok) return opErr(balancesCheck.errors)
 
   return opOk(nextState, transfer, [historyEvent])

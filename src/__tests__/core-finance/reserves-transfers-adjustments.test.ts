@@ -98,15 +98,15 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     state = toVault.nextState
 
     expect(
-      mustOk(computeAccountBalance(state, main.result.id)).value
+      mustOk(computeAccountBalance(state, main.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(70000) // R$ 700,00
     expect(
-      mustOk(computeAccountBalance(state, vault.result.id)).value
+      mustOk(computeAccountBalance(state, vault.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(30000) // R$ 300,00
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.realBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.realBalanceCents,
     ).toBe(100000) // R$ 1.000,00
 
     // 3. Cria reserva organizacional de R$ 200,00 -> Saldo real = R$ 1.000,00, Saldo disponível = R$ 800,00
@@ -123,7 +123,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     )
     state = reserve.nextState
 
-    const afterReserve = mustOk(computeConsolidatedBalances(state)).value
+    const afterReserve = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(afterReserve.realBalanceCents).toBe(100000)
     expect(afterReserve.activeOrganizationalReservesCents).toBe(20000)
     expect(afterReserve.availableBalanceCents).toBe(80000)
@@ -146,18 +146,18 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     ).nextState
 
     expect(
-      mustOk(computeAccountBalance(state, main.result.id)).value
+      mustOk(computeAccountBalance(state, main.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(80000)
     expect(
-      mustOk(computeAccountBalance(state, vault.result.id)).value
+      mustOk(computeAccountBalance(state, vault.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(20000)
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.realBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.realBalanceCents,
     ).toBe(100000)
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.availableBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.availableBalanceCents,
     ).toBe(80000)
 
     // 5. Atualiza reserva (aumenta para R$ 250,00 e depois reduz para R$ 150,00)
@@ -175,7 +175,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     state = incRes.nextState
     expect(incRes.historyEvents[0]?.action).toBe('reserve_increased')
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.availableBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.availableBalanceCents,
     ).toBe(75000)
 
     const decRes = mustOk(
@@ -192,7 +192,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     state = decRes.nextState
     expect(decRes.historyEvents[0]?.action).toBe('reserve_reduced')
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.availableBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.availableBalanceCents,
     ).toBe(85000)
 
     // 6. Libera reserva -> disponível volta a R$ 1.000,00, histórico preservado
@@ -212,7 +212,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     expect(state.reserves).toHaveLength(1) // Preservada no histórico!
     expect(getActiveOrganizationalReserves(state)).toHaveLength(0)
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.availableBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.availableBalanceCents,
     ).toBe(100000)
 
     // 7. Rejeita liberação duplicada e alteração em reserva já liberada
@@ -393,7 +393,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     expect(state.transfers).toHaveLength(snapshotTransfersCount)
     expect(state.historyEvents).toHaveLength(snapshotHistoryCount)
     expect(
-      mustOk(computeAccountBalance(state, accA.result.id)).value
+      mustOk(computeAccountBalance(state, accA.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(50000)
   })
@@ -434,7 +434,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     expect(pos.result.newBalanceCents).toBe(112550)
     expect(pos.result.deltaCents).toBe(12550)
     expect(
-      mustOk(computeAccountBalance(state, accId)).value.currentBalanceCents,
+      mustOk(computeAccountBalance(state, accId, "2026-12-31")).value.currentBalanceCents,
     ).toBe(112550)
 
     // 2. Ajuste negativo levando a saldo negativo: R$ 1.125,50 -> -R$ 50,00 (-R$ 1.175,50)
@@ -455,7 +455,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     expect(neg.result.newBalanceCents).toBe(-5000)
     expect(neg.result.deltaCents).toBe(-117550)
     expect(
-      mustOk(computeAccountBalance(state, accId)).value.currentBalanceCents,
+      mustOk(computeAccountBalance(state, accId, "2026-12-31")).value.currentBalanceCents,
     ).toBe(-5000)
 
     // 3. Rejeita expectedPreviousBalanceCents inconsistente
@@ -526,7 +526,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
     expect(authorizedArchivedAdj.result.deltaCents).toBe(5000)
     expect(state.balanceAdjustments).toHaveLength(3)
     expect(
-      mustOk(computeAccountBalance(state, accId)).value.currentBalanceCents,
+      mustOk(computeAccountBalance(state, accId, "2026-12-31")).value.currentBalanceCents,
     ).toBe(0)
     expect(validateLedgerIntegrity(state).ok).toBe(true)
   })
@@ -630,7 +630,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
       archiveAccount(state, { accountId: c1.result.id }, ctx),
     ).nextState
 
-    const midBalances = mustOk(computeConsolidatedBalances(state)).value
+    const midBalances = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     // Real = 1.600 (Banco 1 arquivada) + 1.500 (Caixinha) = 3.100 (VR 600 isolado)
     expect(midBalances.realBalanceCents).toBe(310000)
     expect(midBalances.benefitsBalanceCents).toBe(60000)
@@ -647,7 +647,7 @@ describe('Core Finance Etapa 1.2 — Caixinhas, Reservas, Transferências e Ajus
       ),
     ).nextState
 
-    const finalBalances = mustOk(computeConsolidatedBalances(state)).value
+    const finalBalances = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(finalBalances.realBalanceCents).toBe(310000)
     expect(finalBalances.availableBalanceCents).toBe(160000)
     expect(finalBalances.benefitsBalanceCents).toBe(60000)

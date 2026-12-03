@@ -29,6 +29,7 @@ export type BusinessHistoryEntityType =
   | 'refund'
   | 'balance_adjustment'
   | 'reversal'
+  | 'compensation'
   | 'loan'
 
 export type BusinessHistoryAction =
@@ -38,6 +39,7 @@ export type BusinessHistoryAction =
   | 'restored'
   | 'cancelled'
   | 'reversed'
+  | 'compensated'
   | 'settled'
   | 'partial_settled'
   | 'refunded'

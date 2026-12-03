@@ -10,6 +10,7 @@ import type {
 } from './card'
 import type {
   BalanceAdjustment,
+  FinancialCompensation,
   LoanRecord,
   RefundRecord,
   ReversalLink,
@@ -50,6 +51,7 @@ export interface FinanceLedgerState {
   readonly refunds: readonly RefundRecord[]
   readonly balanceAdjustments: readonly BalanceAdjustment[]
   readonly reversals: readonly ReversalLink[]
+  readonly compensations: readonly FinancialCompensation[]
   readonly loans: readonly LoanRecord[]
   readonly historyEvents: readonly BusinessHistoryEvent[]
 }
@@ -85,6 +87,7 @@ export function createEmptyLedgerState(): FinanceLedgerState {
     refunds: [],
     balanceAdjustments: [],
     reversals: [],
+    compensations: [],
     loans: [],
     historyEvents: [],
   }

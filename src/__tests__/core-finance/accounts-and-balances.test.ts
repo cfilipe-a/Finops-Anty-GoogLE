@@ -105,7 +105,7 @@ describe('Core Finance Etapa 1.2 — Contas, Saldos e Arquivamento (allow_residu
 
     expect(validateLedgerIntegrity(r3.nextState).ok).toBe(true)
 
-    const balances = mustOk(computeConsolidatedBalances(r3.nextState)).value
+    const balances = mustOk(computeConsolidatedBalances(r3.nextState, "2026-12-31")).value
     expect(balances.operationalBalanceCents).toBe(100000)
     expect(balances.vaultsBalanceCents).toBe(30000)
     // Saldo real = 1.000 + 300 = 1.300 (benefício VA de 850 NÃO entra no saldo bancário!)
@@ -320,7 +320,7 @@ describe('Core Finance Etapa 1.2 — Contas, Saldos e Arquivamento (allow_residu
     )
     state = cZero.nextState
 
-    const beforeBalances = mustOk(computeConsolidatedBalances(state)).value
+    const beforeBalances = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(beforeBalances.realBalanceCents).toBe(100000)
 
     // 1. Arquivar conta com saldo zero
@@ -356,7 +356,7 @@ describe('Core Finance Etapa 1.2 — Contas, Saldos e Arquivamento (allow_residu
     }
 
     // Saldo real consolidado permanece EXATAMENTE 100.000 (R$ 1.000,00) — residual preservado!
-    const afterBalances = mustOk(computeConsolidatedBalances(state)).value
+    const afterBalances = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(afterBalances.realBalanceCents).toBe(beforeBalances.realBalanceCents)
     expect(afterBalances.availableBalanceCents).toBe(
       beforeBalances.availableBalanceCents,
@@ -364,7 +364,7 @@ describe('Core Finance Etapa 1.2 — Contas, Saldos e Arquivamento (allow_residu
     expect(afterBalances.archivedResidualBalanceCents).toBe(40000)
 
     // Conta arquivada continua existindo com seu saldo individual intacto
-    const oldSnap = mustOk(computeAccountBalance(state, cOld.result.id)).value
+    const oldSnap = mustOk(computeAccountBalance(state, cOld.result.id, "2026-12-31")).value
     expect(oldSnap.currentBalanceCents).toBe(40000)
     expect(oldSnap.status).toBe('archived')
 
@@ -490,7 +490,7 @@ describe('Core Finance Etapa 1.2 — Contas, Saldos e Arquivamento (allow_residu
       expect(badReserve.errors[0]?.code).toBe('RESERVE_ACCOUNT_NOT_OPERATIONAL')
     }
 
-    const balances = mustOk(computeConsolidatedBalances(state)).value
+    const balances = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     // Real = -250 + 500 = +250
     expect(balances.realBalanceCents).toBe(25000)
     // Disponível = 250 - 500 (caixinha excluída) = -250 (negativo permitido)

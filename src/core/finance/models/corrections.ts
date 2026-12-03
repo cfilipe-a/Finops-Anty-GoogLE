@@ -31,6 +31,11 @@ export interface RefundRecord {
   readonly destination: RefundDestination
   readonly reason: string
   readonly lifecycleStatus: ObligationLifecycleStatus
+  /**
+   * ReversalLink id when the refund was reversed (registered by mistake or charged back).
+   * Required when `lifecycleStatus === 'reversed'`; must be absent otherwise.
+   */
+  readonly reversedById?: string
   readonly createdAt: IsoTimestamp
   readonly updatedAt: IsoTimestamp
 }
@@ -55,11 +60,13 @@ export type ReversalOriginalEntityType =
   | 'expense'
   | 'income'
   | 'transfer'
+  | 'settlement'
+  | 'refund'
   | 'invoice_payment'
   | 'card_purchase'
 
 /**
- * Reversal link correcting an erroneous entry while preserving the original record.
+ * Reversal link correcting an erroneous entry (annulment) while preserving the original record.
  */
 export interface ReversalLink {
   readonly id: string
@@ -67,6 +74,34 @@ export interface ReversalLink {
   readonly originalEntityType: ReversalOriginalEntityType
   readonly originalEntityId: string
   readonly reversalDate: CalendarDate
+  readonly reason: string
+  readonly createdAt: IsoTimestamp
+}
+
+export type CompensationTargetType = 'transfer' | 'settlement'
+
+export type CompensationDirection = 'inflow' | 'outflow'
+
+/**
+ * Explicit compensatory financial movement representing real money returned or reversed
+ * on a specific effective date AFTER an original real movement occurred (Approved Decision B1).
+ *
+ * Unlike `ReversalLink` (annulment of an entry that never moved money), a `FinancialCompensation`
+ * preserves the original movement on its original date and records an opposite cash-flow movement
+ * on `effectiveDate`. Partial and multiple compensations are supported up to the eligible amount.
+ */
+export interface FinancialCompensation {
+  readonly id: string
+  readonly userId?: string
+  readonly targetType: CompensationTargetType
+  readonly targetId: string
+  readonly parentEntityType?: 'expense' | 'income'
+  readonly parentEntityId?: string
+  readonly accountId: string
+  readonly counterpartyAccountId?: string
+  readonly direction: CompensationDirection
+  readonly amountCents: SafeCents // Strictly positive (> 0)
+  readonly effectiveDate: CalendarDate
   readonly reason: string
   readonly createdAt: IsoTimestamp
 }

@@ -6,6 +6,8 @@ import type {
 } from '../models/account'
 import type { FinanceLedgerState } from '../models/ledger'
 import type { OrganizationalReserve } from '../models/planning'
+import type { CalendarDate } from '../primitives/calendar'
+import { parseCalendarDate } from '../primitives/calendar'
 import type { SafeCents } from '../primitives/money'
 import {
   addCents,
@@ -16,6 +18,7 @@ import {
 } from '../primitives/money'
 import type { DomainResult } from '../primitives/result'
 import { domainError, err, ok } from '../primitives/result'
+import { isSettlementActive } from './settlements'
 
 export interface AccountBalanceSnapshot {
   readonly accountId: string
@@ -39,6 +42,14 @@ export interface AccountBalanceSnapshot {
   readonly availableBalanceCents: SafeCents
 }
 
+export interface AccountFlowBreakdown extends AccountBalanceSnapshot {
+  readonly expensePaymentsOutCents: SafeCents
+  readonly incomeReceiptsInCents: SafeCents
+  readonly refundsInCents: SafeCents
+  readonly compensationsInCents: SafeCents
+  readonly compensationsOutCents: SafeCents
+}
+
 export interface ConsolidatedBalances {
   readonly accounts: readonly AccountBalanceSnapshot[]
   /** Sum of all operational accounts (active + archived residual). */
@@ -58,7 +69,10 @@ export interface ConsolidatedBalances {
   readonly excludedAccountsBalanceCents: SafeCents
   /** Sum of currently active organizational reserves. */
   readonly activeOrganizationalReservesCents: SafeCents
-  /** Total excluded from banking availability = excludedAccountsBalanceCents + activeOrganizationalReservesCents. */
+  /**
+   * Signed availability adjustment = excludedAccountsBalanceCents + activeOrganizationalReservesCents.
+   * May be negative when an excluded account carries a negative balance.
+   */
   readonly totalUnavailableCents: SafeCents
   /**
    * Consolidated Available Balance = realBalanceCents - excludedAccountsBalanceCents - activeOrganizationalReservesCents.
@@ -77,13 +91,67 @@ interface AccountAccumulator {
   transfersIn: SafeCents
   transfersOut: SafeCents
   adjustmentsNet: SafeCents
+  expensePaymentsOut: SafeCents
+  incomeReceiptsIn: SafeCents
+  refundsIn: SafeCents
+  compensationsIn: SafeCents
+  compensationsOut: SafeCents
   activeReserves: SafeCents
 }
 
-function buildAccountSnapshot(
+function isWithinBalanceWindow(
+  movementDate: CalendarDate,
+  accountReferenceDate: CalendarDate,
+  asOfDate: CalendarDate,
+): boolean {
+  return movementDate >= accountReferenceDate && movementDate <= asOfDate
+}
+
+/**
+ * Pure deterministic upper-bound date for internal post-condition balance overflow checks
+ * inside ledger operations. Uses only explicit ledger/operation dates (never system clock).
+ */
+export function computeLedgerUpperBoundDate(
+  state: FinanceLedgerState,
+  anchorDate: CalendarDate,
+  extraDate?: CalendarDate,
+): CalendarDate {
+  let maxDate: CalendarDate = anchorDate
+  if (extraDate !== undefined && extraDate > maxDate) {
+    maxDate = extraDate
+  }
+  for (const acc of state.accounts) {
+    if (acc.referenceDate > maxDate) maxDate = acc.referenceDate
+  }
+  for (const tr of state.transfers) {
+    if (tr.eventDate > maxDate) maxDate = tr.eventDate
+  }
+  for (const adj of state.balanceAdjustments) {
+    if (adj.eventDate > maxDate) maxDate = adj.eventDate
+  }
+  for (const exp of state.expenses) {
+    for (const pay of exp.payments) {
+      if (pay.date > maxDate) maxDate = pay.date
+    }
+  }
+  for (const inc of state.incomes) {
+    for (const rec of inc.receipts) {
+      if (rec.date > maxDate) maxDate = rec.date
+    }
+  }
+  for (const ref of state.refunds) {
+    if (ref.eventDate > maxDate) maxDate = ref.eventDate
+  }
+  for (const comp of state.compensations) {
+    if (comp.effectiveDate > maxDate) maxDate = comp.effectiveDate
+  }
+  return maxDate
+}
+
+function buildAccountFlow(
   account: Account,
   acc: AccountAccumulator,
-): DomainResult<AccountBalanceSnapshot> {
+): DomainResult<AccountFlowBreakdown> {
   const initialRes = toSafeCents(
     account.initialBalanceCents,
     'initialBalanceCents',
@@ -96,7 +164,22 @@ function buildAccountSnapshot(
   const afterOut = subtractCents(afterIn.value, acc.transfersOut)
   if (!afterOut.ok) return afterOut
 
-  const currentRes = addCents(afterOut.value, acc.adjustmentsNet)
+  const afterAdj = addCents(afterOut.value, acc.adjustmentsNet)
+  if (!afterAdj.ok) return afterAdj
+
+  const afterIncome = addCents(afterAdj.value, acc.incomeReceiptsIn)
+  if (!afterIncome.ok) return afterIncome
+
+  const afterRefunds = addCents(afterIncome.value, acc.refundsIn)
+  if (!afterRefunds.ok) return afterRefunds
+
+  const afterCompIn = addCents(afterRefunds.value, acc.compensationsIn)
+  if (!afterCompIn.ok) return afterCompIn
+
+  const afterExpOut = subtractCents(afterCompIn.value, acc.expensePaymentsOut)
+  if (!afterExpOut.ok) return afterExpOut
+
+  const currentRes = subtractCents(afterExpOut.value, acc.compensationsOut)
   if (!currentRes.ok) return currentRes
 
   let availableBalanceCents: SafeCents = ZERO_CENTS
@@ -117,14 +200,38 @@ function buildAccountSnapshot(
     transfersInCents: acc.transfersIn,
     transfersOutCents: acc.transfersOut,
     adjustmentsNetCents: acc.adjustmentsNet,
+    expensePaymentsOutCents: acc.expensePaymentsOut,
+    incomeReceiptsInCents: acc.incomeReceiptsIn,
+    refundsInCents: acc.refundsIn,
+    compensationsInCents: acc.compensationsIn,
+    compensationsOutCents: acc.compensationsOut,
     currentBalanceCents: currentRes.value,
     activeReservesCents: acc.activeReserves,
     availableBalanceCents,
   })
 }
 
+function toPublicSnapshot(flow: AccountFlowBreakdown): AccountBalanceSnapshot {
+  return {
+    accountId: flow.accountId,
+    name: flow.name,
+    group: flow.group,
+    subtype: flow.subtype,
+    status: flow.status,
+    excludedFromAvailability: flow.excludedFromAvailability,
+    initialBalanceCents: flow.initialBalanceCents,
+    transfersInCents: flow.transfersInCents,
+    transfersOutCents: flow.transfersOutCents,
+    adjustmentsNetCents: flow.adjustmentsNetCents,
+    currentBalanceCents: flow.currentBalanceCents,
+    activeReservesCents: flow.activeReservesCents,
+    availableBalanceCents: flow.availableBalanceCents,
+  }
+}
+
 function collectAccountAccumulators(
   state: FinanceLedgerState,
+  asOfDate: CalendarDate,
 ): DomainResult<Map<string, AccountAccumulator>> {
   const accountById = new Map<string, Account>()
   const accMap = new Map<string, AccountAccumulator>()
@@ -135,11 +242,16 @@ function collectAccountAccumulators(
       transfersIn: ZERO_CENTS,
       transfersOut: ZERO_CENTS,
       adjustmentsNet: ZERO_CENTS,
+      expensePaymentsOut: ZERO_CENTS,
+      incomeReceiptsIn: ZERO_CENTS,
+      refundsIn: ZERO_CENTS,
+      compensationsIn: ZERO_CENTS,
+      compensationsOut: ZERO_CENTS,
       activeReserves: ZERO_CENTS,
     })
   }
 
-  // Stage 1.2 authoritative balance events: active transfers & balance adjustments
+  // 1. Active internal transfers
   for (const transfer of state.transfers) {
     if (transfer.lifecycleStatus !== 'active') {
       continue
@@ -149,7 +261,11 @@ function collectAccountAccumulators(
 
     const origin = accountById.get(transfer.originAccountId)
     const originAcc = accMap.get(transfer.originAccountId)
-    if (origin && originAcc && transfer.eventDate >= origin.referenceDate) {
+    if (
+      origin &&
+      originAcc &&
+      isWithinBalanceWindow(transfer.eventDate, origin.referenceDate, asOfDate)
+    ) {
       const nextOut = addCents(originAcc.transfersOut, amountRes.value)
       if (!nextOut.ok) return nextOut
       originAcc.transfersOut = nextOut.value
@@ -157,26 +273,183 @@ function collectAccountAccumulators(
 
     const dest = accountById.get(transfer.destinationAccountId)
     const destAcc = accMap.get(transfer.destinationAccountId)
-    if (dest && destAcc && transfer.eventDate >= dest.referenceDate) {
+    if (
+      dest &&
+      destAcc &&
+      isWithinBalanceWindow(transfer.eventDate, dest.referenceDate, asOfDate)
+    ) {
       const nextIn = addCents(destAcc.transfersIn, amountRes.value)
       if (!nextIn.ok) return nextIn
       destAcc.transfersIn = nextIn.value
     }
   }
 
+  // 2. Explicit balance adjustments
   for (const adj of state.balanceAdjustments) {
     const deltaRes = toSafeCents(adj.deltaCents, 'balanceAdjustment.deltaCents')
     if (!deltaRes.ok) return deltaRes
 
     const target = accountById.get(adj.accountId)
     const targetAcc = accMap.get(adj.accountId)
-    if (target && targetAcc && adj.eventDate >= target.referenceDate) {
+    if (
+      target &&
+      targetAcc &&
+      isWithinBalanceWindow(adj.eventDate, target.referenceDate, asOfDate)
+    ) {
       const nextAdj = addCents(targetAcc.adjustmentsNet, deltaRes.value)
       if (!nextAdj.ok) return nextAdj
       targetAcc.adjustmentsNet = nextAdj.value
     }
   }
 
+  // 3. Effective expense payments (non-reversed obligations & non-reversed settlements on known accounts)
+  // Note: `cancelled` obligations preserve prior partial settlements in balances (Approved Decision A1).
+  for (const expense of state.expenses) {
+    if (expense.lifecycleStatus === 'reversed') {
+      continue
+    }
+    const seenIds = new Set<string>()
+    for (const payment of expense.payments) {
+      if (seenIds.has(payment.id)) {
+        continue
+      }
+      seenIds.add(payment.id)
+
+      if (!isSettlementActive(payment)) {
+        continue
+      }
+      if (payment.source.type !== 'account') {
+        continue
+      }
+      const payRes = toSafeCents(payment.amountCents, 'payment.amountCents')
+      if (!payRes.ok) return payRes
+
+      const acc = accountById.get(payment.source.accountId)
+      const accBucket = accMap.get(payment.source.accountId)
+      if (
+        acc &&
+        accBucket &&
+        isWithinBalanceWindow(payment.date, acc.referenceDate, asOfDate)
+      ) {
+        const nextOut = addCents(accBucket.expensePaymentsOut, payRes.value)
+        if (!nextOut.ok) return nextOut
+        accBucket.expensePaymentsOut = nextOut.value
+      }
+    }
+  }
+
+  // 4. Effective income receipts (non-reversed obligations & non-reversed receipts on known non-benefit accounts)
+  for (const income of state.incomes) {
+    if (income.lifecycleStatus === 'reversed') {
+      continue
+    }
+    const seenIds = new Set<string>()
+    for (const receipt of income.receipts) {
+      if (seenIds.has(receipt.id)) {
+        continue
+      }
+      seenIds.add(receipt.id)
+
+      if (!isSettlementActive(receipt)) {
+        continue
+      }
+      if (receipt.source.type !== 'account') {
+        continue
+      }
+      const recRes = toSafeCents(receipt.amountCents, 'receipt.amountCents')
+      if (!recRes.ok) return recRes
+
+      const acc = accountById.get(receipt.source.accountId)
+      const accBucket = accMap.get(receipt.source.accountId)
+      if (
+        acc &&
+        accBucket &&
+        isWithinBalanceWindow(receipt.date, acc.referenceDate, asOfDate)
+      ) {
+        const nextIn = addCents(accBucket.incomeReceiptsIn, recRes.value)
+        if (!nextIn.ok) return nextIn
+        accBucket.incomeReceiptsIn = nextIn.value
+      }
+    }
+  }
+
+  // 5. Active refunds credited directly to accounts (`card_credit` destinations never alter account balances)
+  for (const refund of state.refunds) {
+    if (refund.lifecycleStatus !== 'active') {
+      continue
+    }
+    if (refund.destination.type !== 'account') {
+      continue
+    }
+    const refRes = toSafeCents(refund.amountCents, 'refund.amountCents')
+    if (!refRes.ok) return refRes
+
+    const acc = accountById.get(refund.destination.accountId)
+    const accBucket = accMap.get(refund.destination.accountId)
+    if (
+      acc &&
+      accBucket &&
+      isWithinBalanceWindow(refund.eventDate, acc.referenceDate, asOfDate)
+    ) {
+      const nextRefund = addCents(accBucket.refundsIn, refRes.value)
+      if (!nextRefund.ok) return nextRefund
+      accBucket.refundsIn = nextRefund.value
+    }
+  }
+
+  // 6. Explicit financial compensations (Approved Decision B1)
+  for (const comp of state.compensations) {
+    const compRes = toSafeCents(comp.amountCents, 'compensation.amountCents')
+    if (!compRes.ok) return compRes
+
+    if (comp.targetType === 'transfer') {
+      const origin = accountById.get(comp.accountId)
+      const originBucket = accMap.get(comp.accountId)
+      if (
+        origin &&
+        originBucket &&
+        isWithinBalanceWindow(comp.effectiveDate, origin.referenceDate, asOfDate)
+      ) {
+        const nextIn = addCents(originBucket.compensationsIn, compRes.value)
+        if (!nextIn.ok) return nextIn
+        originBucket.compensationsIn = nextIn.value
+      }
+
+      if (comp.counterpartyAccountId !== undefined) {
+        const dest = accountById.get(comp.counterpartyAccountId)
+        const destBucket = accMap.get(comp.counterpartyAccountId)
+        if (
+          dest &&
+          destBucket &&
+          isWithinBalanceWindow(comp.effectiveDate, dest.referenceDate, asOfDate)
+        ) {
+          const nextOut = addCents(destBucket.compensationsOut, compRes.value)
+          if (!nextOut.ok) return nextOut
+          destBucket.compensationsOut = nextOut.value
+        }
+      }
+    } else {
+      const acc = accountById.get(comp.accountId)
+      const accBucket = accMap.get(comp.accountId)
+      if (
+        acc &&
+        accBucket &&
+        isWithinBalanceWindow(comp.effectiveDate, acc.referenceDate, asOfDate)
+      ) {
+        if (comp.direction === 'inflow') {
+          const nextIn = addCents(accBucket.compensationsIn, compRes.value)
+          if (!nextIn.ok) return nextIn
+          accBucket.compensationsIn = nextIn.value
+        } else {
+          const nextOut = addCents(accBucket.compensationsOut, compRes.value)
+          if (!nextOut.ok) return nextOut
+          accBucket.compensationsOut = nextOut.value
+        }
+      }
+    }
+  }
+
+  // 7. Active organizational reserves
   for (const reserve of state.reserves) {
     if (reserve.status !== 'active') {
       continue
@@ -214,10 +487,14 @@ export function computeTotalActiveReserves(
   return sumCents(amounts)
 }
 
-export function computeAccountBalance(
+export function computeAccountFlowBreakdown(
   state: FinanceLedgerState,
   accountId: string,
-): DomainResult<AccountBalanceSnapshot> {
+  asOfDate: string,
+): DomainResult<AccountFlowBreakdown> {
+  const asOfRes = parseCalendarDate(asOfDate, 'asOfDate')
+  if (!asOfRes.ok) return asOfRes
+
   const account = state.accounts.find((a) => a.id === accountId)
   if (!account) {
     return err(
@@ -229,17 +506,69 @@ export function computeAccountBalance(
     )
   }
 
-  const accumulatorsRes = collectAccountAccumulators(state)
+  if (asOfRes.value < account.referenceDate) {
+    return err(
+      domainError(
+        'BALANCE_AS_OF_BEFORE_REFERENCE_DATE',
+        `Não é possível calcular o saldo da conta "${account.name}" em ${asOfRes.value}, pois é anterior à data de referência da conta (${account.referenceDate}).`,
+        {
+          field: 'asOfDate',
+          entityType: 'account',
+          entityId: account.id,
+          details: {
+            asOfDate: asOfRes.value,
+            referenceDate: account.referenceDate,
+          },
+        },
+      ),
+    )
+  }
+
+  const accumulatorsRes = collectAccountAccumulators(state, asOfRes.value)
   if (!accumulatorsRes.ok) return accumulatorsRes
 
   const acc = accumulatorsRes.value.get(account.id)!
-  return buildAccountSnapshot(account, acc)
+  return buildAccountFlow(account, acc)
+}
+
+export function computeAccountBalance(
+  state: FinanceLedgerState,
+  accountId: string,
+  asOfDate: string,
+): DomainResult<AccountBalanceSnapshot> {
+  const flowRes = computeAccountFlowBreakdown(state, accountId, asOfDate)
+  if (!flowRes.ok) return flowRes
+  return ok(toPublicSnapshot(flowRes.value))
 }
 
 export function computeConsolidatedBalances(
   state: FinanceLedgerState,
+  asOfDate: string,
 ): DomainResult<ConsolidatedBalances> {
-  const accumulatorsRes = collectAccountAccumulators(state)
+  const asOfRes = parseCalendarDate(asOfDate, 'asOfDate')
+  if (!asOfRes.ok) return asOfRes
+
+  for (const account of state.accounts) {
+    if (asOfRes.value < account.referenceDate) {
+      return err(
+        domainError(
+          'BALANCE_AS_OF_BEFORE_REFERENCE_DATE',
+          `Não é possível calcular o saldo consolidado em ${asOfRes.value}, pois é anterior à data de referência da conta "${account.name}" (${account.referenceDate}).`,
+          {
+            field: 'asOfDate',
+            entityType: 'account',
+            entityId: account.id,
+            details: {
+              asOfDate: asOfRes.value,
+              referenceDate: account.referenceDate,
+            },
+          },
+        ),
+      )
+    }
+  }
+
+  const accumulatorsRes = collectAccountAccumulators(state, asOfRes.value)
   if (!accumulatorsRes.ok) return accumulatorsRes
 
   const snapshots: AccountBalanceSnapshot[] = []
@@ -252,9 +581,9 @@ export function computeConsolidatedBalances(
 
   for (const account of state.accounts) {
     const acc = accumulatorsRes.value.get(account.id)!
-    const snapRes = buildAccountSnapshot(account, acc)
-    if (!snapRes.ok) return snapRes
-    const snap = snapRes.value
+    const flowRes = buildAccountFlow(account, acc)
+    if (!flowRes.ok) return flowRes
+    const snap = toPublicSnapshot(flowRes.value)
     snapshots.push(snap)
 
     if (account.group === 'benefit') {

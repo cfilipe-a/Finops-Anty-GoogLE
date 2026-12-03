@@ -85,7 +85,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
     )
     state = negAcc.nextState
 
-    const before = mustOk(computeConsolidatedBalances(state)).value
+    const before = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(before.realBalanceCents).toBe(35000)
     expect(before.availableBalanceCents).toBe(35000)
     expect(before.archivedResidualBalanceCents).toBe(0)
@@ -103,13 +103,13 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
     state = archived.nextState
 
     // Saldo individual preservado
-    const snap = mustOk(computeAccountBalance(state, negAcc.result.id)).value
+    const snap = mustOk(computeAccountBalance(state, negAcc.result.id, "2026-12-31")).value
     expect(snap.status).toBe('archived')
     expect(snap.currentBalanceCents).toBe(-15000)
     expect(snap.availableBalanceCents).toBe(-15000)
 
     // Consolidado inalterado e residual negativo exposto explicitamente
-    const after = mustOk(computeConsolidatedBalances(state)).value
+    const after = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(after.realBalanceCents).toBe(35000)
     expect(after.availableBalanceCents).toBe(35000)
     expect(after.archivedResidualBalanceCents).toBe(-15000)
@@ -223,7 +223,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
 
     // Consolidado inicial = -100 + 20 = -80 (-8000)
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.realBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.realBalanceCents,
     ).toBe(-8000)
 
     // 1. Transferência partindo de conta negativa (-10000 -> -15000; destino +2000 -> +7000)
@@ -241,15 +241,15 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
     ).nextState
 
     expect(
-      mustOk(computeAccountBalance(state, accNeg.result.id)).value
+      mustOk(computeAccountBalance(state, accNeg.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(-15000)
     expect(
-      mustOk(computeAccountBalance(state, accPos.result.id)).value
+      mustOk(computeAccountBalance(state, accPos.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(7000)
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.realBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.realBalanceCents,
     ).toBe(-8000)
 
     // 2. Transferência levando conta positiva a ficar negativa (+7000 -> -3000) e recuperando conta negativa (-15000 -> -5000)
@@ -267,15 +267,15 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
     ).nextState
 
     expect(
-      mustOk(computeAccountBalance(state, accPos.result.id)).value
+      mustOk(computeAccountBalance(state, accPos.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(-3000)
     expect(
-      mustOk(computeAccountBalance(state, accNeg.result.id)).value
+      mustOk(computeAccountBalance(state, accNeg.result.id, "2026-12-31")).value
         .currentBalanceCents,
     ).toBe(-5000)
     expect(
-      mustOk(computeConsolidatedBalances(state)).value.realBalanceCents,
+      mustOk(computeConsolidatedBalances(state, "2026-12-31")).value.realBalanceCents,
     ).toBe(-8000)
     expect(validateLedgerIntegrity(state).ok).toBe(true)
   })
@@ -442,7 +442,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
       releaseOrganizationalReserve(state, { reserveId: r2.result.id }, ctx),
     ).nextState
 
-    const baseline = mustOk(computeConsolidatedBalances(state)).value
+    const baseline = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     const baselineById = new Map(baseline.accounts.map((a) => [a.accountId, a]))
 
     // Permutações: invertido e rotacionado
@@ -478,7 +478,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
 
     for (const perm of permutedStates) {
       expect(validateLedgerIntegrity(perm).ok).toBe(true)
-      const res = mustOk(computeConsolidatedBalances(perm)).value
+      const res = mustOk(computeConsolidatedBalances(perm, "2026-12-31")).value
 
       expect(res.operationalBalanceCents).toBe(baseline.operationalBalanceCents)
       expect(res.vaultsBalanceCents).toBe(baseline.vaultsBalanceCents)
@@ -568,7 +568,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
 
     // Ordem cronológica funciona: +600B - 500B + 600B = +700B
     expect(
-      mustOk(computeAccountBalance(state, accId)).value.currentBalanceCents,
+      mustOk(computeAccountBalance(state, accId, "2026-12-31")).value.currentBalanceCents,
     ).toBe(B700)
 
     // DEFEITO REPRODUZÍVEL DOCUMENTADO: permutar [adj1 (+600B), adj3 (+600B), adj2 (-500B)]
@@ -581,7 +581,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
         state.balanceAdjustments[1]!,
       ],
     }
-    const permutedRes = computeAccountBalance(permutedAdjustmentsState, accId)
+    const permutedRes = computeAccountBalance(permutedAdjustmentsState, accId, "2026-12-31")
     expect(permutedRes.ok).toBe(false)
     if (!permutedRes.ok) {
       expect(permutedRes.errors[0]?.code).toBe('MONEY_OUT_OF_RANGE')
@@ -685,7 +685,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
       ),
     ).nextState
 
-    const b1 = mustOk(computeConsolidatedBalances(s1)).value
+    const b1 = mustOk(computeConsolidatedBalances(s1, "2026-12-31")).value
     expect(b1.operationalBalanceCents).toBe(-50000)
     expect(b1.vaultsBalanceCents).toBe(20000)
     expect(b1.realBalanceCents).toBe(-30000)
@@ -706,13 +706,13 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
         ctx,
       ),
     ).nextState
-    const b2 = mustOk(computeConsolidatedBalances(s2)).value
+    const b2 = mustOk(computeConsolidatedBalances(s2, "2026-12-31")).value
     expect(b2.realBalanceCents).toBe(-30000)
     expect(b2.activeOrganizationalReservesCents).toBe(10000)
     expect(b2.totalUnavailableCents).toBe(10000)
     expect(b2.availableBalanceCents).toBe(-40000)
     expect(
-      mustOk(computeAccountBalance(s2, opNeg.result.id)).value
+      mustOk(computeAccountBalance(s2, opNeg.result.id, "2026-12-31")).value
         .availableBalanceCents,
     ).toBe(-60000)
 
@@ -743,7 +743,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
         ctx,
       ),
     ).nextState
-    const b3 = mustOk(computeConsolidatedBalances(s3)).value
+    const b3 = mustOk(computeConsolidatedBalances(s3, "2026-12-31")).value
     expect(b3.realBalanceCents).toBe(10000)
     expect(b3.activeOrganizationalReservesCents).toBe(30000)
     expect(b3.availableBalanceCents).toBe(-20000)
@@ -777,7 +777,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Alta (A–F)', () =
         ctx,
       ),
     ).nextState
-    const b4 = mustOk(computeConsolidatedBalances(s4)).value
+    const b4 = mustOk(computeConsolidatedBalances(s4, "2026-12-31")).value
     expect(b4.realBalanceCents).toBe(40000)
     expect(b4.excludedAccountsBalanceCents).toBe(-10000)
     // Documentado na Seção 4: totalUnavailableCents atua como ajuste líquido assinado (-10000)
@@ -993,7 +993,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
       archiveAccount(state, { accountId: vt.result.id, reason: 'Troca de empresa' }, ctx),
     ).nextState
 
-    const b = mustOk(computeConsolidatedBalances(state)).value
+    const b = mustOk(computeConsolidatedBalances(state, "2026-12-31")).value
     expect(b.vaultsBalanceCents).toBe(60000)
     expect(b.realBalanceCents).toBe(60000)
     expect(b.excludedAccountsBalanceCents).toBe(35000)
@@ -1055,7 +1055,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
     }
 
     const snapBeforeRelease = mustOk(
-      computeAccountBalance(state, acc.result.id),
+      computeAccountBalance(state, acc.result.id, "2026-12-31"),
     ).value
     expect(snapBeforeRelease.activeReservesCents).toBe(30000)
     expect(snapBeforeRelease.availableBalanceCents).toBe(60000)
@@ -1086,7 +1086,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
     expect(hist?.relatedEntityId).toBe(acc.result.id)
 
     const snapAfterRelease = mustOk(
-      computeAccountBalance(state, acc.result.id),
+      computeAccountBalance(state, acc.result.id, "2026-12-31"),
     ).value
     expect(snapAfterRelease.activeReservesCents).toBe(0)
     expect(snapAfterRelease.availableBalanceCents).toBe(90000)
@@ -1161,10 +1161,10 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
 
     const deepSnapshot = structuredClone(state)
     const beforeMinSnap = mustOk(
-      computeAccountBalance(state, accNearMin.result.id),
+      computeAccountBalance(state, accNearMin.result.id, "2026-12-31"),
     ).value
     const beforeNormalSnap = mustOk(
-      computeAccountBalance(state, accNormal.result.id),
+      computeAccountBalance(state, accNormal.result.id, "2026-12-31"),
     ).value
 
     // Falha: origem inexistente
@@ -1278,10 +1278,10 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
     // 5. Garantia de igualdade profunda do estado original e de ambas as contas
     expect(state).toEqual(deepSnapshot)
     expect(
-      mustOk(computeAccountBalance(state, accNearMin.result.id)).value,
+      mustOk(computeAccountBalance(state, accNearMin.result.id, "2026-12-31")).value,
     ).toEqual(beforeMinSnap)
     expect(
-      mustOk(computeAccountBalance(state, accNormal.result.id)).value,
+      mustOk(computeAccountBalance(state, accNormal.result.id, "2026-12-31")).value,
     ).toEqual(beforeNormalSnap)
   })
 
@@ -1420,7 +1420,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
 
     // Estado vazio em computeConsolidatedBalances
     const emptyBal = mustOk(
-      computeConsolidatedBalances(createEmptyLedgerState()),
+      computeConsolidatedBalances(createEmptyLedgerState(), "2026-12-31"),
     ).value
     expect(emptyBal.accounts).toHaveLength(0)
     expect(emptyBal.realBalanceCents).toBe(0)
@@ -1431,6 +1431,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
     const missingSnap = computeAccountBalance(
       createEmptyLedgerState(),
       'acc-nope',
+      '2026-12-31',
     )
     expect(missingSnap.ok).toBe(false)
     if (!missingSnap.ok) {
@@ -1598,7 +1599,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
     ).nextState
 
     // Snapshot individual completo de a1
-    const snapA1 = mustOk(computeAccountBalance(state, a1.result.id)).value
+    const snapA1 = mustOk(computeAccountBalance(state, a1.result.id, "2026-12-31")).value
     expect(snapA1).toEqual({
       accountId: a1.result.id,
       name: 'Conta Detalhada',
@@ -1616,7 +1617,7 @@ describe('Core Finance Etapa 1.2 — Blindagem de Prioridade Média (1–11)', (
     })
 
     // Snapshot individual de benefício sempre mantém availableBalanceCents === 0 (separado da disponibilidade bancária)
-    const snapVa = mustOk(computeAccountBalance(state, va.result.id)).value
+    const snapVa = mustOk(computeAccountBalance(state, va.result.id, "2026-12-31")).value
     expect(snapVa.currentBalanceCents).toBe(30000)
     expect(snapVa.availableBalanceCents).toBe(0)
   })

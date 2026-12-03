@@ -1,8 +1,12 @@
 import type { Account, BenefitType } from '../models/account'
 import type { CardAdjustmentKind, CardPurchase } from '../models/card'
+import type { ReversalLink } from '../models/corrections'
 import type { FinanceLedgerState } from '../models/ledger'
 import { FINANCE_LEDGER_SCHEMA_VERSION } from '../models/ledger'
-import type { SettlementEntry } from '../models/transaction'
+import type {
+  ObligationLifecycleStatus,
+  SettlementEntry,
+} from '../models/transaction'
 import {
   isValidCalendarDate,
   isValidDayOfMonth,
@@ -29,6 +33,12 @@ const OPERATIONAL_SUBTYPES: ReadonlySet<string> = new Set([
   'manual',
 ])
 const LAST4_REGEX = /^\d{4}$/
+
+interface IndexedSettlement {
+  readonly parentType: 'expense' | 'income'
+  readonly parentId: string
+  readonly entry: SettlementEntry
+}
 
 function pushIfEmpty(
   errors: DomainError[],
@@ -180,14 +190,92 @@ function validateNonNegativeCentsField(
   return true
 }
 
+function validateObligationLifecycleFields(
+  errors: DomainError[],
+  entity: {
+    readonly id: string
+    readonly lifecycleStatus: ObligationLifecycleStatus
+    readonly cancelledAt?: string
+    readonly reversedById?: string
+  },
+  entityType: 'expense' | 'income',
+  reversalMap: ReadonlyMap<string, ReversalLink>,
+): void {
+  if (entity.lifecycleStatus === 'cancelled') {
+    if (!entity.cancelledAt || !isValidIsoTimestamp(entity.cancelledAt)) {
+      errors.push(
+        domainError(
+          'OBLIGATION_LIFECYCLE_INCONSISTENT',
+          'Obrigação cancelada deve possuir cancelledAt válido.',
+          { field: 'cancelledAt', entityType, entityId: entity.id },
+        ),
+      )
+    }
+    if (entity.reversedById !== undefined) {
+      errors.push(
+        domainError(
+          'OBLIGATION_LIFECYCLE_INCONSISTENT',
+          'Obrigação cancelada não pode possuir reversedById.',
+          { field: 'reversedById', entityType, entityId: entity.id },
+        ),
+      )
+    }
+  } else if (entity.cancelledAt !== undefined) {
+    errors.push(
+      domainError(
+        'OBLIGATION_LIFECYCLE_INCONSISTENT',
+        'Apenas obrigações canceladas podem possuir cancelledAt.',
+        { field: 'cancelledAt', entityType, entityId: entity.id },
+      ),
+    )
+  }
+
+  if (entity.lifecycleStatus === 'reversed') {
+    if (!entity.reversedById) {
+      errors.push(
+        domainError(
+          'OBLIGATION_LIFECYCLE_INCONSISTENT',
+          'Obrigação revertida deve possuir reversedById.',
+          { field: 'reversedById', entityType, entityId: entity.id },
+        ),
+      )
+    } else {
+      const rev = reversalMap.get(entity.reversedById)
+      if (
+        !rev ||
+        rev.originalEntityType !== entityType ||
+        rev.originalEntityId !== entity.id
+      ) {
+        errors.push(
+          domainError(
+            'OBLIGATION_LIFECYCLE_INCONSISTENT',
+            `reversedById "${entity.reversedById}" não aponta para um ReversalLink correspondente.`,
+            { field: 'reversedById', entityType, entityId: entity.id },
+          ),
+        )
+      }
+    }
+  } else if (entity.reversedById !== undefined) {
+    errors.push(
+      domainError(
+        'OBLIGATION_LIFECYCLE_INCONSISTENT',
+        'Apenas obrigações revertidas podem possuir reversedById.',
+        { field: 'reversedById', entityType, entityId: entity.id },
+      ),
+    )
+  }
+}
+
 function validateSettlementList(
   errors: DomainError[],
   settlements: readonly SettlementEntry[],
   obligationAmountCents: number,
-  obligationLifecycle: string,
-  entityType: string,
+  obligationLifecycle: ObligationLifecycleStatus,
+  entityType: 'expense' | 'income',
   entityId: string,
   accountMap: ReadonlyMap<string, Account>,
+  reversalMap: ReadonlyMap<string, ReversalLink>,
+  globalSettlementMap: Map<string, IndexedSettlement>,
 ): void {
   const seenSettlementIds = new Set<string>()
   const activeAmounts = []
@@ -201,16 +289,21 @@ function validateSettlementList(
           { field: 'payments.id', entityType, entityId },
         ),
       )
-    } else if (seenSettlementIds.has(s.id)) {
+    } else if (seenSettlementIds.has(s.id) || globalSettlementMap.has(s.id)) {
       errors.push(
         domainError(
           'SETTLEMENT_DUPLICATE_ID',
-          `Identificador duplicado "${s.id}" nos lançamentos parciais.`,
+          `Identificador duplicado "${s.id}" nos lançamentos de liquidação.`,
           { field: 'payments.id', entityType, entityId },
         ),
       )
     } else {
       seenSettlementIds.add(s.id)
+      globalSettlementMap.set(s.id, {
+        parentType: entityType,
+        parentId: entityId,
+        entry: s,
+      })
     }
 
     const validAmount = validatePositiveCentsField(
@@ -238,12 +331,56 @@ function validateSettlementList(
         ),
       )
     }
-    if (s.source.type === 'account' && !accountMap.has(s.source.accountId)) {
+    if (s.source.type === 'account') {
+      const acc = accountMap.get(s.source.accountId)
+      if (!acc) {
+        errors.push(
+          domainError(
+            'ENTITY_REFERENCE_NOT_FOUND',
+            `Conta "${s.source.accountId}" referenciada em pagamento/recebimento não existe.`,
+            { field: 'payments.source.accountId', entityType, entityId },
+          ),
+        )
+      } else if (entityType === 'income' && acc.group === 'benefit') {
+        errors.push(
+          domainError(
+            'ACCOUNT_INVALID_GROUP_FOR_OPERATION',
+            'Receitas comuns não podem ser recebidas em contas de benefício (VA/VR/VT).',
+            { field: 'receipts.source.accountId', entityType, entityId },
+          ),
+        )
+      }
+    }
+
+    if (s.reversedBySettlementId !== undefined) {
+      const rev = reversalMap.get(s.reversedBySettlementId)
+      const validParentRev =
+        rev !== undefined &&
+        rev.originalEntityType === entityType &&
+        rev.originalEntityId === entityId
+      const validDirectRev =
+        rev !== undefined &&
+        rev.originalEntityType === 'settlement' &&
+        rev.originalEntityId === s.id
+      if (!validParentRev && !validDirectRev) {
+        errors.push(
+          domainError(
+            'SETTLEMENT_REVERSAL_LINK_INVALID',
+            `reversedBySettlementId "${s.reversedBySettlementId}" inválido para liquidação "${s.id}".`,
+            {
+              field: 'payments.reversedBySettlementId',
+              entityType,
+              entityId,
+            },
+          ),
+        )
+      }
+    } else if (obligationLifecycle === 'reversed') {
       errors.push(
         domainError(
-          'ENTITY_REFERENCE_NOT_FOUND',
-          `Conta "${s.source.accountId}" referenciada em pagamento/recebimento não existe.`,
-          { field: 'payments.source.accountId', entityType, entityId },
+          'OBLIGATION_LIFECYCLE_INCONSISTENT',
+          `Liquidação "${s.id}" permanece ativa em uma obrigação marcada como revertida.`,
+          { field: 'payments', entityType, entityId },
         ),
       )
     }
@@ -253,7 +390,11 @@ function validateSettlementList(
     }
   }
 
-  if (obligationLifecycle === 'active' && isSafeCents(obligationAmountCents)) {
+  if (
+    (obligationLifecycle === 'active' ||
+      obligationLifecycle === 'cancelled') &&
+    isSafeCents(obligationAmountCents)
+  ) {
     const sumResult = sumCents(activeAmounts)
     if (!sumResult.ok) {
       errors.push(...sumResult.errors)
@@ -342,11 +483,14 @@ export function validateLedgerIntegrity(
   indexByUniqueId(state.goals, 'goal', errors)
   indexByUniqueId(state.reserves, 'reserve', errors)
   indexByUniqueId(state.budgets, 'budget', errors)
-  indexByUniqueId(state.refunds, 'refund', errors)
+  const refundMap = indexByUniqueId(state.refunds, 'refund', errors)
   indexByUniqueId(state.balanceAdjustments, 'balance_adjustment', errors)
-  indexByUniqueId(state.reversals, 'reversal', errors)
+  const reversalMap = indexByUniqueId(state.reversals, 'reversal', errors)
+  indexByUniqueId(state.compensations, 'compensation', errors)
   indexByUniqueId(state.loans, 'loan', errors)
   indexByUniqueId(state.historyEvents, 'history_event', errors)
+
+  const globalSettlementMap = new Map<string, IndexedSettlement>()
 
   // 2. Accounts
   for (const acc of state.accounts) {
@@ -628,6 +772,7 @@ export function validateLedgerIntegrity(
         ),
       )
     }
+    validateObligationLifecycleFields(errors, exp, 'expense', reversalMap)
     validateSettlementList(
       errors,
       exp.payments,
@@ -636,6 +781,8 @@ export function validateLedgerIntegrity(
       'expense',
       exp.id,
       accountMap,
+      reversalMap,
+      globalSettlementMap,
     )
   }
 
@@ -659,14 +806,25 @@ export function validateLedgerIntegrity(
         }),
       )
     }
-    if (inc.expectedAccountId && !accountMap.has(inc.expectedAccountId)) {
-      errors.push(
-        domainError(
-          'ENTITY_REFERENCE_NOT_FOUND',
-          `Conta destino esperada "${inc.expectedAccountId}" não encontrada.`,
-          { field: 'expectedAccountId', entityType: 'income', entityId: inc.id },
-        ),
-      )
+    if (inc.expectedAccountId) {
+      const expectedAcc = accountMap.get(inc.expectedAccountId)
+      if (!expectedAcc) {
+        errors.push(
+          domainError(
+            'ENTITY_REFERENCE_NOT_FOUND',
+            `Conta destino esperada "${inc.expectedAccountId}" não encontrada.`,
+            { field: 'expectedAccountId', entityType: 'income', entityId: inc.id },
+          ),
+        )
+      } else if (expectedAcc.group === 'benefit') {
+        errors.push(
+          domainError(
+            'ACCOUNT_INVALID_GROUP_FOR_OPERATION',
+            'Receitas comuns não podem apontar para contas de benefício (VA/VR/VT).',
+            { field: 'expectedAccountId', entityType: 'income', entityId: inc.id },
+          ),
+        )
+      }
     }
     if (inc.sourceRecurrenceId && !recurrenceMap.has(inc.sourceRecurrenceId)) {
       errors.push(
@@ -681,6 +839,7 @@ export function validateLedgerIntegrity(
         ),
       )
     }
+    validateObligationLifecycleFields(errors, inc, 'income', reversalMap)
     validateSettlementList(
       errors,
       inc.receipts,
@@ -689,6 +848,8 @@ export function validateLedgerIntegrity(
       'income',
       inc.id,
       accountMap,
+      reversalMap,
+      globalSettlementMap,
     )
   }
 
@@ -750,6 +911,40 @@ export function validateLedgerIntegrity(
           'TRANSFER_BENEFIT_ACCOUNT_FORBIDDEN',
           'Transferências bancárias não podem envolver contas de benefício (VA/VR/VT).',
           { field: 'originAccountId', entityType: 'transfer', entityId: tr.id },
+        ),
+      )
+    }
+    if (tr.lifecycleStatus === 'reversed') {
+      if (!tr.reversedById) {
+        errors.push(
+          domainError(
+            'OBLIGATION_LIFECYCLE_INCONSISTENT',
+            'Transferência revertida deve possuir reversedById.',
+            { field: 'reversedById', entityType: 'transfer', entityId: tr.id },
+          ),
+        )
+      } else {
+        const rev = reversalMap.get(tr.reversedById)
+        if (
+          !rev ||
+          rev.originalEntityType !== 'transfer' ||
+          rev.originalEntityId !== tr.id
+        ) {
+          errors.push(
+            domainError(
+              'OBLIGATION_LIFECYCLE_INCONSISTENT',
+              `reversedById "${tr.reversedById}" não aponta para um ReversalLink correspondente.`,
+              { field: 'reversedById', entityType: 'transfer', entityId: tr.id },
+            ),
+          )
+        }
+      }
+    } else if (tr.reversedById !== undefined) {
+      errors.push(
+        domainError(
+          'OBLIGATION_LIFECYCLE_INCONSISTENT',
+          'Apenas transferências revertidas podem possuir reversedById.',
+          { field: 'reversedById', entityType: 'transfer', entityId: tr.id },
         ),
       )
     }
@@ -1621,7 +1816,15 @@ export function validateLedgerIntegrity(
   // 14. Refunds
   const refundTotalsByTarget = new Map<
     string,
-    { sum: number; max: number; entityId: string }
+    {
+      targetType: 'expense' | 'card_purchase'
+      targetId: string
+      sum: number
+      benefitSum: number
+      nonBenefitSum: number
+      max: number
+      entityId: string
+    }
   >()
   for (const ref of state.refunds) {
     pushIfEmpty(errors, ref.reason, 'reason', 'refund', ref.id)
@@ -1656,6 +1859,15 @@ export function validateLedgerIntegrity(
         )
       } else {
         originalAmount = exp.amountCents
+        if (ref.lifecycleStatus === 'active' && exp.lifecycleStatus === 'reversed') {
+          errors.push(
+            domainError(
+              'REFUND_TARGET_NOT_ELIGIBLE',
+              `Despesa "${exp.id}" está revertida e não pode manter reembolsos ativos.`,
+              { field: 'targetId', entityType: 'refund', entityId: ref.id },
+            ),
+          )
+        }
       }
     } else {
       const purchase: CardPurchase | undefined = cardPurchaseMap.get(ref.targetId)
@@ -1669,11 +1881,60 @@ export function validateLedgerIntegrity(
         )
       } else {
         originalAmount = purchase.totalAmountCents
+        if (
+          ref.lifecycleStatus === 'active' &&
+          purchase.lifecycleStatus !== 'active'
+        ) {
+          errors.push(
+            domainError(
+              'REFUND_TARGET_NOT_ELIGIBLE',
+              `Compra no cartão "${purchase.id}" não está ativa para reembolso.`,
+              { field: 'targetId', entityType: 'refund', entityId: ref.id },
+            ),
+          )
+        }
       }
     }
 
+    if (ref.lifecycleStatus === 'reversed') {
+      if (!ref.reversedById) {
+        errors.push(
+          domainError(
+            'OBLIGATION_LIFECYCLE_INCONSISTENT',
+            `Reembolso "${ref.id}" marcado como "reversed" exige reversedById.`,
+            { field: 'reversedById', entityType: 'refund', entityId: ref.id },
+          ),
+        )
+      } else {
+        const rev = reversalMap.get(ref.reversedById)
+        if (
+          !rev ||
+          rev.originalEntityType !== 'refund' ||
+          rev.originalEntityId !== ref.id
+        ) {
+          errors.push(
+            domainError(
+              'OBLIGATION_LIFECYCLE_INCONSISTENT',
+              `reversedById "${ref.reversedById}" não aponta para um ReversalLink correspondente.`,
+              { field: 'reversedById', entityType: 'refund', entityId: ref.id },
+            ),
+          )
+        }
+      }
+    } else if (ref.reversedById !== undefined) {
+      errors.push(
+        domainError(
+          'OBLIGATION_LIFECYCLE_INCONSISTENT',
+          `Reembolso "${ref.id}" com status "${ref.lifecycleStatus}" não pode definir reversedById.`,
+          { field: 'reversedById', entityType: 'refund', entityId: ref.id },
+        ),
+      )
+    }
+
+    let isBenefitDestination = false
     if (ref.destination.type === 'account') {
-      if (!accountMap.has(ref.destination.accountId)) {
+      const destAcc = accountMap.get(ref.destination.accountId)
+      if (!destAcc) {
         errors.push(
           domainError(
             'ENTITY_REFERENCE_NOT_FOUND',
@@ -1685,8 +1946,36 @@ export function validateLedgerIntegrity(
             },
           ),
         )
+      } else {
+        isBenefitDestination = destAcc.group === 'benefit'
+        if (ref.targetType === 'card_purchase' && isBenefitDestination) {
+          errors.push(
+            domainError(
+              'REFUND_BENEFIT_POOL_MISMATCH',
+              'Compra no cartão de crédito não pode ser reembolsada em conta de benefício (VA/VR/VT).',
+              {
+                field: 'destination.accountId',
+                entityType: 'refund',
+                entityId: ref.id,
+              },
+            ),
+          )
+        }
       }
     } else {
+      if (ref.targetType === 'expense') {
+        errors.push(
+          domainError(
+            'REFUND_DESTINATION_NOT_ALLOWED',
+            'Reembolso de despesa não pode ter destino "card_credit".',
+            {
+              field: 'destination.type',
+              entityType: 'refund',
+              entityId: ref.id,
+            },
+          ),
+        )
+      }
       if (!cardMap.has(ref.destination.cardId)) {
         errors.push(
           domainError(
@@ -1699,6 +1988,28 @@ export function validateLedgerIntegrity(
             },
           ),
         )
+      } else if (ref.targetType === 'card_purchase') {
+        const targetPurchase = cardPurchaseMap.get(ref.targetId)
+        if (
+          targetPurchase &&
+          ref.destination.cardId !== targetPurchase.cardId
+        ) {
+          errors.push(
+            domainError(
+              'REFUND_CARD_MISMATCH',
+              `Crédito de reembolso no cartão "${ref.destination.cardId}" diverge do cartão da compra original ("${targetPurchase.cardId}").`,
+              {
+                field: 'destination.cardId',
+                entityType: 'refund',
+                entityId: ref.id,
+                details: {
+                  destinationCardId: ref.destination.cardId,
+                  purchaseCardId: targetPurchase.cardId,
+                },
+              },
+            ),
+          )
+        }
       }
       if (!isValidYearMonth(ref.destination.invoiceMonth)) {
         errors.push(
@@ -1724,8 +2035,17 @@ export function validateLedgerIntegrity(
       const key = `${ref.targetType}:${ref.targetId}`
       const curr = refundTotalsByTarget.get(key)
       const nextSum = (curr?.sum ?? 0) + ref.amountCents
+      const nextBenefitSum =
+        (curr?.benefitSum ?? 0) + (isBenefitDestination ? ref.amountCents : 0)
+      const nextNonBenefitSum =
+        (curr?.nonBenefitSum ?? 0) +
+        (isBenefitDestination ? 0 : ref.amountCents)
       refundTotalsByTarget.set(key, {
+        targetType: ref.targetType,
+        targetId: ref.targetId,
         sum: nextSum,
+        benefitSum: nextBenefitSum,
+        nonBenefitSum: nextNonBenefitSum,
         max: originalAmount,
         entityId: ref.id,
       })
@@ -1746,6 +2066,70 @@ export function validateLedgerIntegrity(
           },
         ),
       )
+    }
+
+    if (info.targetType === 'expense') {
+      const exp = expenseMap.get(info.targetId)
+      if (exp && exp.lifecycleStatus !== 'reversed') {
+        let benefitSettled = 0
+        let nonBenefitSettled = 0
+        for (const pay of exp.payments) {
+          if (
+            pay.reversedBySettlementId !== undefined ||
+            !isSafeCents(pay.amountCents) ||
+            pay.amountCents <= 0
+          ) {
+            continue
+          }
+          if (pay.source.type === 'account') {
+            const payAcc = accountMap.get(pay.source.accountId)
+            if (payAcc?.group === 'benefit') {
+              benefitSettled += pay.amountCents
+              continue
+            }
+          }
+          nonBenefitSettled += pay.amountCents
+        }
+        const totalSettled = benefitSettled + nonBenefitSettled
+        if (info.sum > totalSettled) {
+          errors.push(
+            domainError(
+              'REFUND_EXCEEDS_ELIGIBLE_AMOUNT',
+              `A soma dos reembolsos ativos para "${targetKey}" excede o valor efetivamente liquidado.`,
+              {
+                field: 'amountCents',
+                entityType: 'refund',
+                entityId: info.entityId,
+                details: {
+                  refundedCents: info.sum,
+                  settledCents: totalSettled,
+                },
+              },
+            ),
+          )
+        } else if (
+          info.benefitSum > benefitSettled ||
+          info.nonBenefitSum > nonBenefitSettled
+        ) {
+          errors.push(
+            domainError(
+              'REFUND_BENEFIT_POOL_MISMATCH',
+              `Reembolsos para "${targetKey}" violam o isolamento entre benefícios (VA/VR/VT) e saldo bancário.`,
+              {
+                field: 'destination',
+                entityType: 'refund',
+                entityId: info.entityId,
+                details: {
+                  benefitRefundedCents: info.benefitSum,
+                  benefitSettledCents: benefitSettled,
+                  nonBenefitRefundedCents: info.nonBenefitSum,
+                  nonBenefitSettledCents: nonBenefitSettled,
+                },
+              },
+            ),
+          )
+        }
+      }
     }
   }
 
@@ -1812,10 +2196,12 @@ export function validateLedgerIntegrity(
   }
 
   // 16. Reversals
+  const seenReversalTargets = new Set<string>()
   for (const rev of state.reversals) {
     pushIfEmpty(errors, rev.reason, 'reason', 'reversal', rev.id)
     validateTimestamps(errors, rev.createdAt, undefined, 'reversal', rev.id)
-    if (!isValidCalendarDate(rev.reversalDate)) {
+    const validRevDate = isValidCalendarDate(rev.reversalDate)
+    if (!validRevDate) {
       errors.push(
         domainError('CALENDAR_INVALID_DATE', 'Data de reversão inválida.', {
           field: 'reversalDate',
@@ -1824,27 +2210,478 @@ export function validateLedgerIntegrity(
         }),
       )
     }
-    const exists =
-      (rev.originalEntityType === 'expense' &&
-        expenseMap.has(rev.originalEntityId)) ||
-      (rev.originalEntityType === 'income' &&
-        incomeMap.has(rev.originalEntityId)) ||
-      (rev.originalEntityType === 'transfer' &&
-        transferMap.has(rev.originalEntityId)) ||
-      (rev.originalEntityType === 'invoice_payment' &&
-        invoicePaymentMap.has(rev.originalEntityId)) ||
-      (rev.originalEntityType === 'card_purchase' &&
-        cardPurchaseMap.has(rev.originalEntityId))
 
-    if (!exists) {
+    const targetKey = `${rev.originalEntityType}:${rev.originalEntityId}`
+    if (seenReversalTargets.has(targetKey)) {
       errors.push(
         domainError(
-          'ENTITY_REFERENCE_NOT_FOUND',
-          `Registro original "${rev.originalEntityType}:${rev.originalEntityId}" da reversão não encontrado.`,
+          'REVERSAL_DUPLICATE_TARGET',
+          `Reversão duplicada para "${targetKey}".`,
           {
             field: 'originalEntityId',
             entityType: 'reversal',
             entityId: rev.id,
+          },
+        ),
+      )
+    }
+    seenReversalTargets.add(targetKey)
+
+    switch (rev.originalEntityType) {
+      case 'expense': {
+        const exp = expenseMap.get(rev.originalEntityId)
+        if (!exp) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "expense:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        } else {
+          if (
+            exp.lifecycleStatus !== 'reversed' ||
+            exp.reversedById !== rev.id
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_TARGET_STATE_MISMATCH',
+                `Despesa "${exp.id}" referenciada por reversão "${rev.id}" não está marcada como revertida por este vínculo.`,
+                {
+                  field: 'originalEntityId',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                },
+              ),
+            )
+          }
+          if (validRevDate) {
+            const linkedPayments = exp.payments.filter(
+              (p) => p.reversedBySettlementId === rev.id,
+            )
+            let minOriginalDate = exp.eventDate
+            if (linkedPayments.length > 0) {
+              minOriginalDate = linkedPayments[0]!.date
+              for (let i = 1; i < linkedPayments.length; i += 1) {
+                const candidate = linkedPayments[i]!.date
+                if (candidate > minOriginalDate) {
+                  minOriginalDate = candidate
+                }
+              }
+            }
+            if (
+              isValidCalendarDate(minOriginalDate) &&
+              rev.reversalDate < minOriginalDate
+            ) {
+              errors.push(
+                domainError(
+                  'REVERSAL_DATE_BEFORE_ORIGINAL',
+                  `Data de estorno (${rev.reversalDate}) anterior à data original da despesa/liquidação (${minOriginalDate}).`,
+                  {
+                    field: 'reversalDate',
+                    entityType: 'reversal',
+                    entityId: rev.id,
+                    details: {
+                      reversalDate: rev.reversalDate,
+                      originalDate: minOriginalDate,
+                    },
+                  },
+                ),
+              )
+            }
+          }
+        }
+        break
+      }
+      case 'income': {
+        const inc = incomeMap.get(rev.originalEntityId)
+        if (!inc) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "income:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        } else {
+          if (
+            inc.lifecycleStatus !== 'reversed' ||
+            inc.reversedById !== rev.id
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_TARGET_STATE_MISMATCH',
+                `Receita "${inc.id}" referenciada por reversão "${rev.id}" não está marcada como revertida por este vínculo.`,
+                {
+                  field: 'originalEntityId',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                },
+              ),
+            )
+          }
+          if (validRevDate) {
+            const linkedReceipts = inc.receipts.filter(
+              (r) => r.reversedBySettlementId === rev.id,
+            )
+            let minOriginalDate = inc.expectedDate
+            if (linkedReceipts.length > 0) {
+              minOriginalDate = linkedReceipts[0]!.date
+              for (let i = 1; i < linkedReceipts.length; i += 1) {
+                const candidate = linkedReceipts[i]!.date
+                if (candidate > minOriginalDate) {
+                  minOriginalDate = candidate
+                }
+              }
+            }
+            if (
+              isValidCalendarDate(minOriginalDate) &&
+              rev.reversalDate < minOriginalDate
+            ) {
+              errors.push(
+                domainError(
+                  'REVERSAL_DATE_BEFORE_ORIGINAL',
+                  `Data de estorno (${rev.reversalDate}) anterior à data original da receita/liquidação (${minOriginalDate}).`,
+                  {
+                    field: 'reversalDate',
+                    entityType: 'reversal',
+                    entityId: rev.id,
+                    details: {
+                      reversalDate: rev.reversalDate,
+                      originalDate: minOriginalDate,
+                    },
+                  },
+                ),
+              )
+            }
+          }
+        }
+        break
+      }
+      case 'transfer': {
+        const tr = transferMap.get(rev.originalEntityId)
+        if (!tr) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "transfer:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        } else {
+          if (
+            tr.lifecycleStatus !== 'reversed' ||
+            tr.reversedById !== rev.id
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_TARGET_STATE_MISMATCH',
+                `Transferência "${tr.id}" referenciada por reversão "${rev.id}" não está marcada como revertida por este vínculo.`,
+                {
+                  field: 'originalEntityId',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                },
+              ),
+            )
+          }
+          if (
+            validRevDate &&
+            isValidCalendarDate(tr.eventDate) &&
+            rev.reversalDate < tr.eventDate
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_DATE_BEFORE_ORIGINAL',
+                `Data de estorno (${rev.reversalDate}) anterior à data da transferência (${tr.eventDate}).`,
+                {
+                  field: 'reversalDate',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                  details: {
+                    reversalDate: rev.reversalDate,
+                    originalDate: tr.eventDate,
+                  },
+                },
+              ),
+            )
+          }
+        }
+        break
+      }
+      case 'settlement': {
+        const indexed = globalSettlementMap.get(rev.originalEntityId)
+        if (!indexed) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "settlement:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        } else {
+          if (indexed.entry.reversedBySettlementId !== rev.id) {
+            errors.push(
+              domainError(
+                'REVERSAL_TARGET_STATE_MISMATCH',
+                `Liquidação "${indexed.entry.id}" referenciada por reversão "${rev.id}" não aponta para este vínculo.`,
+                {
+                  field: 'originalEntityId',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                },
+              ),
+            )
+          }
+          if (
+            validRevDate &&
+            isValidCalendarDate(indexed.entry.date) &&
+            rev.reversalDate < indexed.entry.date
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_DATE_BEFORE_ORIGINAL',
+                `Data de estorno (${rev.reversalDate}) anterior à data da liquidação (${indexed.entry.date}).`,
+                {
+                  field: 'reversalDate',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                  details: {
+                    reversalDate: rev.reversalDate,
+                    originalDate: indexed.entry.date,
+                  },
+                },
+              ),
+            )
+          }
+        }
+        break
+      }
+      case 'refund': {
+        const ref = refundMap.get(rev.originalEntityId)
+        if (!ref) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "refund:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        } else {
+          if (
+            ref.lifecycleStatus !== 'reversed' ||
+            ref.reversedById !== rev.id
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_TARGET_STATE_MISMATCH',
+                `Reembolso "${ref.id}" referenciado por reversão "${rev.id}" não está marcado como revertido por este vínculo.`,
+                {
+                  field: 'originalEntityId',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                },
+              ),
+            )
+          }
+          if (
+            validRevDate &&
+            isValidCalendarDate(ref.eventDate) &&
+            rev.reversalDate < ref.eventDate
+          ) {
+            errors.push(
+              domainError(
+                'REVERSAL_DATE_BEFORE_ORIGINAL',
+                `Data de estorno (${rev.reversalDate}) anterior à data do reembolso (${ref.eventDate}).`,
+                {
+                  field: 'reversalDate',
+                  entityType: 'reversal',
+                  entityId: rev.id,
+                  details: {
+                    reversalDate: rev.reversalDate,
+                    originalDate: ref.eventDate,
+                  },
+                },
+              ),
+            )
+          }
+        }
+        break
+      }
+      case 'invoice_payment': {
+        if (!invoicePaymentMap.has(rev.originalEntityId)) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "invoice_payment:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        }
+        break
+      }
+      case 'card_purchase': {
+        if (!cardPurchaseMap.has(rev.originalEntityId)) {
+          errors.push(
+            domainError(
+              'ENTITY_REFERENCE_NOT_FOUND',
+              `Registro original "card_purchase:${rev.originalEntityId}" da reversão não encontrado.`,
+              {
+                field: 'originalEntityId',
+                entityType: 'reversal',
+                entityId: rev.id,
+              },
+            ),
+          )
+        }
+        break
+      }
+    }
+  }
+
+  // 16b. Compensations
+  const compSumByTarget = new Map<string, { sum: number; max: number; entityId: string }>()
+  for (const comp of state.compensations) {
+    pushIfEmpty(errors, comp.reason, 'reason', 'compensation', comp.id)
+    validateTimestamps(errors, comp.createdAt, undefined, 'compensation', comp.id)
+    const validAmount = validatePositiveCentsField(
+      errors,
+      comp.amountCents,
+      'amountCents',
+      'compensation',
+      comp.id,
+    )
+    const validDate = isValidCalendarDate(comp.effectiveDate)
+    if (!validDate) {
+      errors.push(
+        domainError('CALENDAR_INVALID_DATE', 'Data efetiva da compensação inválida.', {
+          field: 'effectiveDate',
+          entityType: 'compensation',
+          entityId: comp.id,
+        }),
+      )
+    }
+
+    if (!accountMap.has(comp.accountId)) {
+      errors.push(
+        domainError(
+          'ENTITY_REFERENCE_NOT_FOUND',
+          `Conta "${comp.accountId}" da compensação não encontrada.`,
+          { field: 'accountId', entityType: 'compensation', entityId: comp.id },
+        ),
+      )
+    }
+
+    let maxAmount: number | undefined
+    if (comp.targetType === 'transfer') {
+      const tr = transferMap.get(comp.targetId)
+      if (!tr) {
+        errors.push(
+          domainError(
+            'ENTITY_REFERENCE_NOT_FOUND',
+            `Transferência "${comp.targetId}" referenciada na compensação não encontrada.`,
+            { field: 'targetId', entityType: 'compensation', entityId: comp.id },
+          ),
+        )
+      } else {
+        maxAmount = tr.amountCents
+        if (tr.lifecycleStatus !== 'active') {
+          errors.push(
+            domainError(
+              'COMPENSATION_TARGET_NOT_ELIGIBLE',
+              `Transferência "${tr.id}" não está ativa para compensação.`,
+              { field: 'targetId', entityType: 'compensation', entityId: comp.id },
+            ),
+          )
+        }
+        if (validDate && isValidCalendarDate(tr.eventDate) && comp.effectiveDate < tr.eventDate) {
+          errors.push(
+            domainError(
+              'COMPENSATION_DATE_BEFORE_ORIGINAL',
+              `Data da compensação (${comp.effectiveDate}) anterior à transferência (${tr.eventDate}).`,
+              { field: 'effectiveDate', entityType: 'compensation', entityId: comp.id },
+            ),
+          )
+        }
+      }
+    } else {
+      const indexed = globalSettlementMap.get(comp.targetId)
+      if (!indexed) {
+        errors.push(
+          domainError(
+            'ENTITY_REFERENCE_NOT_FOUND',
+            `Liquidação "${comp.targetId}" referenciada na compensação não encontrada.`,
+            { field: 'targetId', entityType: 'compensation', entityId: comp.id },
+          ),
+        )
+      } else {
+        maxAmount = indexed.entry.amountCents
+        if (indexed.entry.reversedBySettlementId !== undefined) {
+          errors.push(
+            domainError(
+              'COMPENSATION_TARGET_NOT_ELIGIBLE',
+              `Liquidação "${indexed.entry.id}" foi anulada e não aceita compensação.`,
+              { field: 'targetId', entityType: 'compensation', entityId: comp.id },
+            ),
+          )
+        }
+        if (validDate && isValidCalendarDate(indexed.entry.date) && comp.effectiveDate < indexed.entry.date) {
+          errors.push(
+            domainError(
+              'COMPENSATION_DATE_BEFORE_ORIGINAL',
+              `Data da compensação (${comp.effectiveDate}) anterior à liquidação (${indexed.entry.date}).`,
+              { field: 'effectiveDate', entityType: 'compensation', entityId: comp.id },
+            ),
+          )
+        }
+      }
+    }
+
+    if (validAmount && maxAmount !== undefined && isSafeCents(maxAmount)) {
+      const key = `${comp.targetType}:${comp.targetId}`
+      const curr = compSumByTarget.get(key)
+      compSumByTarget.set(key, {
+        sum: (curr?.sum ?? 0) + comp.amountCents,
+        max: maxAmount,
+        entityId: comp.id,
+      })
+    }
+  }
+
+  for (const [targetKey, info] of compSumByTarget.entries()) {
+    if (info.sum > info.max) {
+      errors.push(
+        domainError(
+          'COMPENSATION_EXCEEDS_ELIGIBLE_AMOUNT',
+          `A soma das compensações para "${targetKey}" excede o valor original.`,
+          {
+            field: 'amountCents',
+            entityType: 'compensation',
+            entityId: info.entityId,
           },
         ),
       )
