@@ -30,7 +30,7 @@ export function computeGoals(state: FinanceLedgerState, asOfDate: string): Domai
 }
 export interface BudgetComparison { readonly budget: MonthlyBudget; readonly spentCents: SafeCents; readonly remainingCents: SafeCents; readonly usagePct: number; readonly exceeded: boolean }
 export function computeBudgetComparisons(state: FinanceLedgerState, month: string): DomainResult<readonly BudgetComparison[]> {
-  if (!/^\\d{4}-\\d{2}$/.test(month)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês inválido.', { field: 'month' }))
+  if (!/^\d{4}-\d{2}$/.test(month)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês inválido.', { field: 'month' }))
   const result: BudgetComparison[] = []
   for (const budget of state.budgets.filter(item => item.month === month)) {
     const amounts: SafeCents[] = []
@@ -56,7 +56,7 @@ export function computeBudgetComparisons(state: FinanceLedgerState, month: strin
 }
 /** Optional historical suggestions; never creates or changes budgets automatically. */
 export function suggestMonthlyBudgets(state: FinanceLedgerState, targetMonth: string, multiplier = 1): DomainResult<readonly { categoryId: string; suggestedLimitCents: SafeCents; basedOnMonths: number }[]> {
-  if (!/^\\d{4}-\\d{2}$/.test(targetMonth)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês inválido.', { field: 'targetMonth' }))
+  if (!/^\d{4}-\d{2}$/.test(targetMonth)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês inválido.', { field: 'targetMonth' }))
   if (!Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 5) return err(domainError('MONEY_NOT_POSITIVE', 'Multiplicador deve estar entre 0 e 5.', { field: 'multiplier' }))
   const months: string[] = []
   for (const offset of [-3, -2, -1]) {

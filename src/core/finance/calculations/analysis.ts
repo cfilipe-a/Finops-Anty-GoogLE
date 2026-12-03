@@ -7,7 +7,7 @@ export interface CategoryAnalysis { readonly categoryId: string | null; readonly
 export interface MonthlyAnalysis { readonly month: string; readonly incomeReceivedCents: SafeCents; readonly expensePaidCents: SafeCents; readonly cardPurchasesCents: SafeCents; readonly refundsCents: SafeCents; readonly netExpenseCents: SafeCents; readonly netCashFlowCents: SafeCents; readonly categories: readonly CategoryAnalysis[] }
 /** Expenses include benefit-funded consumption; bank cash flow excludes benefits and card purchases. */
 export function computeMonthlyAnalysis(state: FinanceLedgerState, month: string): DomainResult<MonthlyAnalysis> {
-  if (!/^\\d{4}-\\d{2}$/.test(month)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Informe o mês no formato AAAA-MM.', { field: 'month' }))
+  if (!/^\d{4}-\d{2}$/.test(month)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Informe o mês no formato AAAA-MM.', { field: 'month' }))
   const incomeValues: SafeCents[] = [], expenseValues: SafeCents[] = [], cashExpenseValues: SafeCents[] = [], cardValues: SafeCents[] = [], refundValues: SafeCents[] = [], cashRefundValues: SafeCents[] = []
   const grossByCategory = new Map<string, SafeCents[]>(), refundsByCategory = new Map<string, SafeCents[]>()
   for (const income of state.incomes) {

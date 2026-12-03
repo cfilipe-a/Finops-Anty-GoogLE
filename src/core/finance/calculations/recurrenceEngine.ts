@@ -93,6 +93,6 @@ export function isOccurrenceInSeries(series: RecurrenceSeries, date: CalendarDat
   return dates.ok && dates.value.includes(date)
 }
 export function parseOccurrenceMonth(value: string): DomainResult<YearMonth> {
-  if (!/^\\d{4}-\\d{2}$/.test(value)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês inválido.', { field: 'month' }))
+  if (!/^\d{4}-\d{2}$/.test(value)) return err(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês inválido.', { field: 'month' }))
   return ok(value as YearMonth)
 }
