@@ -7,7 +7,6 @@ import {
   cancelExpense as importCancelExpense,
   cancelIncome as importCancelIncome,
   createTransfer,
-  opErr,
   updateExpense,
   updateIncome,
   type DomainError,
@@ -96,7 +95,7 @@ export function executeFinancialKeypadCommand(
         expectedAccountId: payload.accountId ?? null,
         notes: payload.notes ?? null,
       }, ctx)
-      return updated.ok ? opOk(updated.nextState, updated.nextState, updated.historyEvents) : fail(updated.errors)
+      return updated.ok ? success(updated.nextState, updated.historyEvents) : fail(updated.errors)
     }
 
     const created = createIncome(ledger, {
@@ -140,7 +139,7 @@ export function executeFinancialKeypadCommand(
       eventDate: payload.date,
       description: payload.title,
     }, ctx)
-    return created.ok ? opOk(created.nextState, created.nextState, created.historyEvents) : fail(created.errors)
+    return created.ok ? success(created.nextState, created.historyEvents) : fail(created.errors)
   }
 
   if (payload.kind === 'card') {
@@ -179,7 +178,7 @@ export function cancelFinancialMovement(
   const income = ledger.incomes.find((item) => item.id === movementId)
   if (income) {
     const result = importCancelIncome(ledger, income.id, ctx)
-    return result.ok ? opOk(result.nextState, result.nextState, result.historyEvents) : fail(result.errors)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
   }
 
   return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Movimentação não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
