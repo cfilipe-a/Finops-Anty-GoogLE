@@ -362,20 +362,26 @@ export function App() {
   }
 
   const handleSaveRecurrence = (item: Omit<RecurrenceRecord, 'id'>, editingId?: string) => {
-    if (editingId) {
-      setToastMessage('A edição de recorrência será habilitada com a operação específica do Core. Nenhum dado foi alterado.')
-      return
-    }
     const startDate = `${item.startMonth}-${String(item.dayOfMonth).padStart(2,'0')}`
-    const transition = executePlanningCommandForSession(financeSession, {
-      type: 'create-recurrence',
-      input: {
-        kind: item.kind, description: item.title, amountCents: item.amountCents,
-        frequency: 'monthly', startDate, dayOfMonth: item.dayOfMonth,
-        categoryId: item.category, expectedAccountId: item.accountId,
-      },
-    }, createOperationContext())
-    if (commitTransition(transition)) setToastMessage(`Recorrência "${item.title}" criada`)
+    const transition = executePlanningCommandForSession(financeSession, editingId
+      ? {
+          type: 'update-recurrence',
+          input: {
+            recurrenceId: editingId, kind: item.kind, description: item.title,
+            amountCents: item.amountCents, frequency: 'monthly', startDate,
+            dayOfMonth: item.dayOfMonth, categoryId: item.category,
+            expectedAccountId: item.accountId ?? null,
+          },
+        }
+      : {
+          type: 'create-recurrence',
+          input: {
+            kind: item.kind, description: item.title, amountCents: item.amountCents,
+            frequency: 'monthly', startDate, dayOfMonth: item.dayOfMonth,
+            categoryId: item.category, expectedAccountId: item.accountId,
+          },
+        }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage(`Recorrência "${item.title}" salva`)
   }
 
   const handleToggleRecurrencePause = (recId: string) => {
