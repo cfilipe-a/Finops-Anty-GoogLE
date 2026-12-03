@@ -54,7 +54,6 @@ import type {
   RecurrenceRecord,
   TransactionRecord,
   WorkspaceMode,
-  WorkspaceState,
 } from './core/v01Types'
 import { AccountsScreen } from './modules/accounts/AccountsScreen'
 import { AnalysisScreen } from './modules/analysis/AnalysisScreen'
@@ -152,18 +151,6 @@ export function App() {
     useState<OrganizationalReserveRecord | null>(null)
   const [editingBudget, setEditingBudget] = useState<BudgetRecord | null>(null)
 
-  const activeWorkspace =
-    workspaceMode === 'demo' ? demoWorkspace : userWorkspace
-
-  const updateActiveWorkspace = (
-    updater: (prev: WorkspaceState) => WorkspaceState,
-  ) => {
-    if (workspaceMode === 'demo') {
-      setDemoWorkspace(updater)
-    } else {
-      setUserWorkspace(updater)
-    }
-  }
 
   const selectedMonth =
     CALENDAR_PERIODS[monthIndex]?.id ?? DEFAULT_SELECTED_MONTH
