@@ -408,6 +408,42 @@ export function convertDemoWorkspaceToLedger(
       budgets,
     }
 
+    const allLedgerIds = [
+      ...ledger.accounts.map(item => item.id),
+      ...ledger.benefitEntries.map(item => item.id),
+      ...ledger.benefitCycleClosures.map(item => item.id),
+      ...ledger.expenses.map(item => item.id),
+      ...ledger.expenses.flatMap(item => item.payments.map(payment => payment.id)),
+      ...ledger.incomes.map(item => item.id),
+      ...ledger.incomes.flatMap(item => item.receipts.map(receipt => receipt.id)),
+      ...ledger.transfers.map(item => item.id),
+      ...ledger.cards.map(item => item.id),
+      ...ledger.cardPurchases.map(item => item.id),
+      ...ledger.cardInstallments.map(item => item.id),
+      ...ledger.cardInvoices.map(item => item.id),
+      ...ledger.invoicePayments.map(item => item.id),
+      ...ledger.cardAdjustments.map(item => item.id),
+      ...ledger.recurrences.map(item => item.id),
+      ...ledger.recurrenceOccurrences.map(item => item.id),
+      ...ledger.goals.map(item => item.id),
+      ...ledger.reserves.map(item => item.id),
+      ...ledger.budgets.map(item => item.id),
+      ...ledger.refunds.map(item => item.id),
+      ...ledger.balanceAdjustments.map(item => item.id),
+      ...ledger.reversals.map(item => item.id),
+      ...ledger.compensations.map(item => item.id),
+      ...ledger.loans.map(item => item.id),
+      ...ledger.historyEvents.map(item => item.id),
+    ]
+    const uniqueLedgerIds = new Set(allLedgerIds)
+    if (uniqueLedgerIds.size !== allLedgerIds.length) {
+      const duplicateId = allLedgerIds.find((id, index) => allLedgerIds.indexOf(id) !== index)
+      return {
+        ok: false,
+        errors: [domainError('ENTITY_DUPLICATE_ID', `Identificador duplicado após conversão: "${duplicateId}".`, { field: 'id', entityId: duplicateId })],
+      }
+    }
+
     const integrity = validateLedgerIntegrity(ledger)
     if (!integrity.ok) return { ok: false, errors: integrity.errors }
     return { ok: true, value: { ledger, warnings } }
