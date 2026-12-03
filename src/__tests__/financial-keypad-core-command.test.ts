@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyLedgerState } from '../../core/finance'
 import type { SaveTransactionPayload } from '../../app/sheets/FinancialKeypadSheet'
-import { executeFinancialKeypadCommand } from '../commands/financialKeypadCommands'
+import { executeFinancialKeypadCommand, executeFinancialKeypadCommandForSession } from '../commands/financialKeypadCommands'\nimport { createFinanceSessionState, selectFinanceWorkspaceMode } from '../session/financeSessionState'
 
 function context() {
   let id = 0
@@ -101,3 +101,20 @@ describe('executeFinancialKeypadCommand', () => {
     })
   })
 })
+
+  it('commits a quick-entry command only to the selected user session', () => {
+    const initial = createFinanceSessionState({
+      createdAt: '2026-12-03T12:00:00.000Z' as import('../../core/finance').IsoTimestamp,
+    })
+    const userSession = selectFinanceWorkspaceMode(initial, 'user')
+    const result = executeFinancialKeypadCommandForSession(
+      userSession,
+      payload(),
+      context(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.state.userLedger.expenses).toHaveLength(1)
+    expect(result.state.demoLedger).toBe(initial.demoLedger)
+  })
