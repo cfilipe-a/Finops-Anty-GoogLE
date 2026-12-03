@@ -9,6 +9,7 @@ import {
   addExpensePayment,
   addIncomeReceipt,
   cancelCardPurchase,
+  cancelInvoicePayment,
   cancelTransfer,
   createCardPurchase,
   createExpense,
@@ -215,6 +216,12 @@ export function cancelFinancialMovement(
   const transfer = ledger.transfers.find(item => item.id === movementId)
   if (transfer) {
     const result = cancelTransfer(ledger, { transferId: transfer.id, reason: 'Cancelamento solicitado pela interface' }, ctx)
+    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+  }
+
+  const invoicePayment = ledger.invoicePayments.find(item => item.id === movementId)
+  if (invoicePayment) {
+    const result = cancelInvoicePayment(ledger, { paymentId: invoicePayment.id, reason: 'Cancelamento solicitado pela interface' }, ctx)
     return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
   }
 
