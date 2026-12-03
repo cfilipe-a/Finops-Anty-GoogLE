@@ -562,7 +562,8 @@ export function validateLedgerIntegrity(
       )
     }
     if (entry.kind === 'expiration' && entry.cycleMonth === undefined) errors.push(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Expiração deve identificar o ciclo fechado.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
-    if (entry.kind !== 'expiration' && entry.cycleMonth !== undefined && closedBenefitCycles.has(entry.benefitAccountId + ':' + entry.cycleMonth)) errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'Não é permitido lançar crédito ou ajuste em ciclo já fechado.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
+    const entryClosure = entry.cycleMonth === undefined ? undefined : state.benefitCycleClosures.find((item) => item.benefitAccountId === entry.benefitAccountId && item.cycleMonth === entry.cycleMonth)
+    if (entry.kind !== 'expiration' && entryClosure && (entry.eventDate > entryClosure.closingDate || entry.createdAt > entryClosure.closedAt)) errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'Não é permitido lançar crédito ou ajuste após o fechamento do ciclo.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
     if (entry.kind === 'expiration' && entry.cycleMonth !== undefined && !closedBenefitCycles.has(entry.benefitAccountId + ':' + entry.cycleMonth)) errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'Expiração deve estar vinculada a um fechamento explícito do ciclo.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
     if (entry.cycleMonth !== undefined && !isValidYearMonth(entry.cycleMonth)) {
       errors.push(

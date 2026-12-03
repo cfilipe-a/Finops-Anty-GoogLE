@@ -67,7 +67,7 @@ describe('Core Finance Etapa 1.5 — benefícios e empréstimos', () => {
     expect(summary.interestCents).toBe(500)
     expect(summary.status).toBe('partial')
     expect(value(computeAccountBalance(repayment.nextState, account.result.id, '2026-12-10')).value.currentBalanceCents).toBe(80500)
-    expect(addLoanRepayment(repayment.nextState, { loanId: loan.result.id, principalCents: 20001, date: '2026-12-11', accountId: account.result.id }).ok).toBe(false)
+    expect(addLoanRepayment(repayment.nextState, { loanId: loan.result.id, principalCents: 20001, date: '2026-12-11', accountId: account.result.id }, ctx).ok).toBe(false)
   })
   it('trata empréstimo recebido como entrada e amortização de principal, juros e tarifas como saída', () => {
     const ctx = context()
@@ -76,7 +76,7 @@ describe('Core Finance Etapa 1.5 — benefícios e empréstimos', () => {
     expect(value(computeAccountBalance(loan.nextState, account.result.id, '2026-12-05')).value.currentBalanceCents).toBe(70000)
     const repayment = value(addLoanRepayment(loan.nextState, { loanId: loan.result.id, principalCents: 5000, interestCents: 300, feeCents: 100, date: '2026-12-15', accountId: account.result.id }, ctx))
     expect(value(computeAccountBalance(repayment.nextState, account.result.id, '2026-12-15')).value.currentBalanceCents).toBe(64600)
-    const summary = value(calculateLoanSummary(repayment.nextState, loan.result.id))
+    const summary = value(calculateLoanSummary(repayment.nextState, loan.result.id)).value
     expect(summary.outstandingPrincipalCents).toBe(15000)
     expect(summary.interestCents).toBe(300)
     expect(summary.feeCents).toBe(100)
