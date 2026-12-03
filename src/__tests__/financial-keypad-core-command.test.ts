@@ -1,290 +1,181 @@
+import { describe, expect, it } from 'vitest'
+import { createEmptyLedgerState } from '../../core/finance'
+import type { FinancialKeypadCommandInput } from '../commands/financialKeypadCommands'
 import {
-  applyFinanceOperation,
-  getActiveFinanceLedger,
-  type FinanceSessionState,
-  type FinanceSessionTransition,
+  addFinancialSettlement,
+  executeFinancialKeypadCommand,
+  executeFinancialKeypadCommandForSession,
+} from '../commands/financialKeypadCommands'
+import {
+  createFinanceSessionState,
+  selectFinanceWorkspaceMode,
 } from '../session/financeSessionState'
 
-import {
-  addExpensePayment,
-  addIncomeReceipt,
-  createCardPurchase,
-  createExpense,
-  createIncome,
-  cancelExpense as importCancelExpense,
-  cancelIncome as importCancelIncome,
-  createTransfer,
-  updateExpense,
-  updateIncome,
-  type DomainError,
-  type FinanceLedgerState,
-  type LedgerOperationOutcome,
-  type OperationContext,
-  type BusinessHistoryEvent,
-} from '../../core/finance'
-
-export interface FinancialKeypadCommandInput {
-  readonly editingId?: string
-  readonly kind: 'expense' | 'income' | 'transfer' | 'card'
-  readonly title: string
-  readonly amountCents: number
-  readonly date: string
-  readonly category: string
-  readonly accountId?: string
-  readonly destinationAccountId?: string
-  readonly cardId?: string
-  readonly installments: number
-  readonly settlementMode: 'settled' | 'pending' | 'partial'
-  readonly partialCents: number
-  readonly notes?: string
-}
-
-function success(
-  nextState: FinanceLedgerState,
-  historyEvents: readonly BusinessHistoryEvent[],
-): LedgerOperationOutcome<FinanceLedgerState> {
-  return { ok: true, nextState, result: nextState, historyEvents }
-}
-
-function fail(
-  errors: readonly DomainError[],
-): LedgerOperationOutcome<FinanceLedgerState> {
-  return { ok: false, errors }
-}
-
-/**
- * Executes the quick-entry form as a single atomic Core command.
- *
- * Multi-step entries (create + initial settlement) are staged locally and only returned
- * as a new ledger when every Core operation succeeds. A failure never leaks a partially
- * created obligation into the active session.
- */
-export function executeFinancialKeypadCommand(
-  ledger: FinanceLedgerState,
-  payload: FinancialKeypadCommandInput,
-  ctx: OperationContext,
-): LedgerOperationOutcome<FinanceLedgerState> {
-  if (payload.kind === 'expense') {
-    if (payload.editingId) {
-      const updated = updateExpense(ledger, {
-        expenseId: payload.editingId,
-        description: payload.title,
-        amountCents: payload.amountCents,
-        eventDate: payload.date,
-        categoryId: payload.category,
-        expectedAccountId: payload.accountId ?? null,
-        notes: payload.notes ?? null,
-      }, ctx)
-      return updated.ok ? success(updated.nextState, updated.historyEvents) : fail(updated.errors)
-    }
-
-    const created = createExpense(ledger, {
-      description: payload.title,
-      amountCents: payload.amountCents,
-      eventDate: payload.date,
-      dueDate: payload.date,
-      categoryId: payload.category,
-      expectedAccountId: payload.accountId,
-      notes: payload.notes,
-    }, ctx)
-    if (!created.ok) return fail(created.errors)
-
-    if (payload.settlementMode === 'pending') {
-      return success(created.nextState, created.historyEvents)
-    }
-    if (!payload.accountId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione a conta usada no pagamento inicial.', field: 'accountId' }])
-    }
-    const amountCents = payload.settlementMode === 'partial' ? payload.partialCents : payload.amountCents
-    const settled = addExpensePayment(created.nextState, {
-      obligationId: created.result.id,
-      amountCents,
-      date: payload.date,
-      source: { type: 'account', accountId: payload.accountId },
-    }, ctx)
-    if (!settled.ok) return fail(settled.errors)
-    return success(settled.nextState, [...created.historyEvents, ...settled.historyEvents])
+function context() {
+  let id = 0
+  return {
+    nowIso: '2026-12-03T12:00:00.000Z' as import('../../core/finance').IsoTimestamp,
+    referenceToday: '2026-12-03' as import('../../core/finance').CalendarDate,
+    generateId: (prefix: string) => `${prefix}-${++id}`,
   }
-
-  if (payload.kind === 'income') {
-    if (payload.editingId) {
-      const updated = updateIncome(ledger, {
-        incomeId: payload.editingId,
-        description: payload.title,
-        amountCents: payload.amountCents,
-        expectedDate: payload.date,
-        categoryId: payload.category,
-        expectedAccountId: payload.accountId ?? null,
-        notes: payload.notes ?? null,
-      }, ctx)
-      return updated.ok ? success(updated.nextState, updated.historyEvents) : fail(updated.errors)
-    }
-
-    const created = createIncome(ledger, {
-      description: payload.title,
-      amountCents: payload.amountCents,
-      expectedDate: payload.date,
-      categoryId: payload.category,
-      expectedAccountId: payload.accountId,
-      notes: payload.notes,
-    }, ctx)
-    if (!created.ok) return fail(created.errors)
-
-    if (payload.settlementMode === 'pending') {
-      return success(created.nextState, created.historyEvents)
-    }
-    if (!payload.accountId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione a conta de destino do recebimento.', field: 'accountId' }])
-    }
-    const amountCents = payload.settlementMode === 'partial' ? payload.partialCents : payload.amountCents
-    const received = addIncomeReceipt(created.nextState, {
-      obligationId: created.result.id,
-      amountCents,
-      date: payload.date,
-      source: { type: 'account', accountId: payload.accountId },
-    }, ctx)
-    if (!received.ok) return fail(received.errors)
-    return success(received.nextState, [...created.historyEvents, ...received.historyEvents])
-  }
-
-  if (payload.kind === 'transfer') {
-    if (payload.editingId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'A edição de transferências será habilitada após a operação de atualização específica no Core.' }])
-    }
-    if (!payload.accountId || !payload.destinationAccountId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione as contas de origem e destino da transferência.' }])
-    }
-    const created = createTransfer(ledger, {
-      originAccountId: payload.accountId,
-      destinationAccountId: payload.destinationAccountId,
-      amountCents: payload.amountCents,
-      eventDate: payload.date,
-      description: payload.title,
-    }, ctx)
-    return created.ok ? success(created.nextState, created.historyEvents) : fail(created.errors)
-  }
-
-  if (payload.kind === 'card') {
-    if (payload.editingId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'A edição de compras parceladas será habilitada com a operação específica de alteração de compra no cartão.' }])
-    }
-    if (!payload.cardId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione o cartão de crédito.' }])
-    }
-    const created = createCardPurchase(ledger, {
-      cardId: payload.cardId,
-      description: payload.title,
-      totalAmountCents: payload.amountCents,
-      purchaseDate: payload.date,
-      categoryId: payload.category,
-      installmentCount: Math.max(1, payload.installments),
-      notes: payload.notes,
-    }, ctx)
-    return created.ok ? opOk(created.nextState, created.nextState, created.historyEvents) : fail(created.errors)
-  }
-
-  return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Tipo de movimentação não suportado.' }])
 }
 
-export function cancelFinancialMovement(
-  ledger: FinanceLedgerState,
-  movementId: string,
-  ctx: OperationContext,
-): LedgerOperationOutcome<FinanceLedgerState> {
-  const expense = ledger.expenses.find((item) => item.id === movementId)
-  if (expense) {
-    const result = importCancelExpense(ledger, expense.id, ctx)
-    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+function payload(overrides: Partial<FinancialKeypadCommandInput> = {}): FinancialKeypadCommandInput {
+  return {
+    kind: 'expense',
+    title: 'Mercado',
+    amountCents: 25000,
+    date: '2026-12-03',
+    category: 'food',
+    installments: 1,
+    settlementMode: 'pending',
+    partialCents: 0,
+    ...overrides,
   }
-
-  const income = ledger.incomes.find((item) => item.id === movementId)
-  if (income) {
-    const result = importCancelIncome(ledger, income.id, ctx)
-    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
-  }
-
-  return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Movimentação não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
 }
 
+describe('Financial Core keypad commands', () => {
+  it('creates an expense through the Core without mutating the source ledger', () => {
+    const ledger = createEmptyLedgerState()
+    const result = executeFinancialKeypadCommand(ledger, payload(), context())
 
-/** Executes a keypad command and atomically commits it to the currently selected session. */
-export function executeFinancialKeypadCommandForSession(
-  session: FinanceSessionState,
-  payload: FinancialKeypadCommandInput,
-  ctx: OperationContext,
-): FinanceSessionTransition<FinanceLedgerState> {
-  const operation = executeFinancialKeypadCommand(
-    getActiveFinanceLedger(session),
-    payload,
-    ctx,
-  )
-  return applyFinanceOperation(session, operation)
-}
+    expect(result.ok).toBe(true)
+    expect(ledger.expenses).toHaveLength(0)
+    if (!result.ok) return
+    expect(result.nextState.expenses).toHaveLength(1)
+    expect(result.nextState.expenses[0]).toMatchObject({
+      description: 'Mercado',
+      amountCents: 25000,
+      categoryId: 'food',
+      lifecycleStatus: 'active',
+      payments: [],
+    })
+  })
 
-/** Cancels a movement and commits only to the active demo/user ledger. */
-export function cancelFinancialMovementForSession(
-  session: FinanceSessionState,
-  movementId: string,
-  ctx: OperationContext,
-): FinanceSessionTransition<FinanceLedgerState> {
-  const operation = cancelFinancialMovement(
-    getActiveFinanceLedger(session),
-    movementId,
-    ctx,
-  )
-  return applyFinanceOperation(session, operation)
-}
+  it('does not commit an obligation when its initial settlement fails', () => {
+    const ledger = createEmptyLedgerState()
+    const result = executeFinancialKeypadCommand(
+      ledger,
+      payload({ settlementMode: 'settled' }),
+      context(),
+    )
 
-/** Adds a partial settlement to an existing expense or income without replacing history. */
-export function addFinancialSettlement(
-  ledger: FinanceLedgerState,
-  movementId: string,
-  amountCents: number,
-  accountId: string,
-  date: string,
-  ctx: OperationContext,
-): LedgerOperationOutcome<FinanceLedgerState> {
-  const expense = ledger.expenses.find((item) => item.id === movementId)
-  if (expense) {
-    const result = addExpensePayment(ledger, {
-      obligationId: expense.id,
-      amountCents,
-      date,
-      source: { type: 'account', accountId },
-    }, ctx)
-    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
-  }
+    expect(result.ok).toBe(false)
+    expect(ledger.expenses).toHaveLength(0)
+  })
 
-  const income = ledger.incomes.find((item) => item.id === movementId)
-  if (income) {
-    const result = addIncomeReceipt(ledger, {
-      obligationId: income.id,
-      amountCents,
-      date,
-      source: { type: 'account', accountId },
-    }, ctx)
-    return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
-  }
+  it('updates an expense while preserving existing settlement history', () => {
+    const empty = createEmptyLedgerState()
+    const seeded = {
+      ...empty,
+      expenses: [{
+        id: 'expense-existing',
+        description: 'Conta de luz',
+        amountCents: 15000,
+        eventDate: '2026-12-01',
+        dueDate: '2026-12-05',
+        categoryId: 'housing',
+        payments: [{
+          id: 'payment-existing',
+          amountCents: 5000,
+          date: '2026-12-02',
+          source: { type: 'unknown', reconciliationStatus: 'pending_reconciliation' },
+          createdAt: '2026-12-02T12:00:00.000Z',
+        }],
+        lifecycleStatus: 'active',
+        createdAt: '2026-12-01T12:00:00.000Z',
+        updatedAt: '2026-12-01T12:00:00.000Z',
+      }],
+    } as import('../../core/finance').FinanceLedgerState
 
-  return fail([{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'Despesa ou receita não encontrada no ledger.', entityType: 'movement', entityId: movementId }])
-}
+    const result = executeFinancialKeypadCommand(
+      seeded,
+      payload({
+        editingId: 'expense-existing',
+        title: 'Conta de energia',
+        amountCents: 18000,
+        date: '2026-12-03',
+      }),
+      context(),
+    )
 
-/** Adds a settlement and commits it atomically to the selected session. */
-export function addFinancialSettlementForSession(
-  session: FinanceSessionState,
-  movementId: string,
-  amountCents: number,
-  accountId: string,
-  date: string,
-  ctx: OperationContext,
-): FinanceSessionTransition<FinanceLedgerState> {
-  const operation = addFinancialSettlement(
-    getActiveFinanceLedger(session),
-    movementId,
-    amountCents,
-    accountId,
-    date,
-    ctx,
-  )
-  return applyFinanceOperation(session, operation)
-}
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.nextState.expenses[0]).toMatchObject({
+      description: 'Conta de energia',
+      amountCents: 18000,
+      payments: [{ id: 'payment-existing', amountCents: 5000 }],
+    })
+  })
+
+  it('commits a quick-entry command only to the selected user session', () => {
+    const initial = createFinanceSessionState({
+      createdAt: '2026-12-03T12:00:00.000Z' as import('../../core/finance').IsoTimestamp,
+    })
+    const userSession = selectFinanceWorkspaceMode(initial, 'user')
+    const result = executeFinancialKeypadCommandForSession(
+      userSession,
+      payload(),
+      context(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.state.userLedger.expenses).toHaveLength(1)
+    expect(result.state.demoLedger).toBe(initial.demoLedger)
+  })
+
+  it('appends a partial settlement without replacing prior payment entries', () => {
+    const empty = createEmptyLedgerState()
+    const seeded = {
+      ...empty,
+      accounts: [{
+        id: 'cash-1',
+        name: 'Conta principal',
+        group: 'operational',
+        subtype: 'bank',
+        initialBalanceCents: 100000,
+        referenceDate: '2026-12-01',
+        excludedFromAvailability: false,
+        status: 'active',
+        createdAt: '2026-12-01T12:00:00.000Z',
+        updatedAt: '2026-12-01T12:00:00.000Z',
+      }],
+      expenses: [{
+        id: 'expense-1',
+        description: 'Energia',
+        amountCents: 20000,
+        eventDate: '2026-12-01',
+        categoryId: 'housing',
+        payments: [{
+          id: 'payment-old',
+          amountCents: 5000,
+          date: '2026-12-02',
+          source: { type: 'unknown', reconciliationStatus: 'pending_reconciliation' },
+          createdAt: '2026-12-02T12:00:00.000Z',
+        }],
+        lifecycleStatus: 'active',
+        createdAt: '2026-12-01T12:00:00.000Z',
+        updatedAt: '2026-12-01T12:00:00.000Z',
+      }],
+    } as import('../../core/finance').FinanceLedgerState
+
+    const result = addFinancialSettlement(
+      seeded,
+      'expense-1',
+      3000,
+      'cash-1',
+      '2026-12-03',
+      context(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.nextState.expenses[0]?.payments).toHaveLength(2)
+    expect(result.nextState.expenses[0]?.payments.map((item) => item.id)).toContain('payment-old')
+    expect(result.nextState.expenses[0]?.payments[1]).toMatchObject({
+      amountCents: 3000,
+      source: { type: 'account', accountId: 'cash-1' },
+    })
+  })
+})
