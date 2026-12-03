@@ -374,7 +374,6 @@ function addSettlement(
     ? { ...(obligation as ExpenseRecord), payments: [...(obligation as ExpenseRecord).payments, settlement], updatedAt: ctx.nowIso }
     : { ...(obligation as IncomeRecord), receipts: [...(obligation as IncomeRecord).receipts, settlement], updatedAt: ctx.nowIso }
 
-  const eventType = kind === 'expense' ? 'expense' : 'income'
   const historyEvent: BusinessHistoryEvent = {
     id: ctx.generateId('hist'),
     userId: ctx.actorId,
