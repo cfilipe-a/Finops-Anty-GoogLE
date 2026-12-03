@@ -40,6 +40,8 @@ function toLegacySettlement(
  *
  * FinanceLedgerState remains the only mutable financial state. This function never writes
  * to the ledger and must not be used to reconstruct or persist the Core from a view model.
+ * It is a temporary presentation adapter only: do not pass its result to v01FinanceEngine
+ * or treat any legacy-derived balance, commitment, or analysis metric as authoritative.
  * The legacy screen contracts do not yet expose lifecycle states, unknown settlement sources,
  * benefit ledger events, or parent/child card purchase relationships; those are projected
  * conservatively and will be consumed natively by the screens in stage 1.7.4.
