@@ -19,6 +19,7 @@ import {
   createRecurrenceSeries,
   updateRecurrenceSeries,
   releaseOrganizationalReserve,
+  removeMonthlyBudget,
   saveMonthlyBudget,
   updateAccount,
   updateGoal,
@@ -36,6 +37,7 @@ import {
   type CreateRecurrenceInput,
   type UpdateRecurrenceInput,
   type ReleaseOrganizationalReserveInput,
+  type RemoveMonthlyBudgetInput,
   type SaveMonthlyBudgetInput,
   type UpdateAccountInput,
   type UpdateGoalInput,
@@ -116,6 +118,7 @@ export function executePlanningCommand(
     | { readonly type: 'update-reserve'; readonly input: UpdateOrganizationalReserveInput }
     | { readonly type: 'release-reserve'; readonly input: ReleaseOrganizationalReserveInput }
     | { readonly type: 'save-budget'; readonly input: SaveMonthlyBudgetInput }
+    | { readonly type: 'remove-budget'; readonly input: RemoveMonthlyBudgetInput }
     | { readonly type: 'create-recurrence'; readonly input: CreateRecurrenceInput }
     | { readonly type: 'update-recurrence'; readonly input: UpdateRecurrenceInput },
   context: OperationContext,
@@ -127,6 +130,7 @@ export function executePlanningCommand(
     case 'update-reserve': return updateOrganizationalReserve(ledger, command.input, context)
     case 'release-reserve': return releaseOrganizationalReserve(ledger, command.input, context)
     case 'save-budget': return saveMonthlyBudget(ledger, command.input, context)
+    case 'remove-budget': return removeMonthlyBudget(ledger, command.input, context)
     case 'create-recurrence': return createRecurrenceSeries(ledger, command.input, context)
     case 'update-recurrence': return updateRecurrenceSeries(ledger, command.input, context)
   }
