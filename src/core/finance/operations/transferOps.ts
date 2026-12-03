@@ -208,3 +208,63 @@ export function cancelTransfer(
   if (!balances.ok) return opErr(balances.errors)
   return opOk(nextState, updated, [ev])
 }
+
+
+export interface UpdateTransferInput {
+  readonly transferId: string
+  readonly originAccountId?: string
+  readonly destinationAccountId?: string
+  readonly amountCents?: number
+  readonly eventDate?: string
+  readonly description?: string | null
+}
+
+/** Updates an active transfer atomically, preserving its identity and audit history. */
+export function updateTransfer(
+  state: FinanceLedgerState,
+  input: UpdateTransferInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<TransferRecord> {
+  const context = validateOperationContext(ctx)
+  if (!context.ok) return opErr(context.errors)
+  const current = state.transfers.find(item => item.id === input.transferId)
+  if (!current || current.lifecycleStatus !== 'active') return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Transferência ativa não encontrada.', { entityType: 'transfer', entityId: input.transferId }))
+  const amount = toPositiveCents(input.amountCents ?? current.amountCents, 'amountCents')
+  const date = parseCalendarDate(input.eventDate ?? current.eventDate, 'eventDate')
+  const originId = input.originAccountId ?? current.originAccountId
+  const destinationId = input.destinationAccountId ?? current.destinationAccountId
+  const origin = state.accounts.find(item => item.id === originId)
+  const destination = state.accounts.find(item => item.id === destinationId)
+  const errors: DomainError[] = []
+  if (!amount.ok) errors.push(...amount.errors)
+  if (!date.ok) errors.push(...date.errors)
+  if (!origin) errors.push(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Conta de origem não encontrada.', { field: 'originAccountId', entityType: 'account', entityId: originId }))
+  if (!destination) errors.push(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Conta de destino não encontrada.', { field: 'destinationAccountId', entityType: 'account', entityId: destinationId }))
+  if (origin && destination) {
+    const accounts = validateTransferAccounts(origin,destination)
+    if (!accounts.ok) errors.push(...accounts.errors)
+    if (date.ok && date.value < origin.referenceDate) errors.push(domainError('CALENDAR_DATE_ORDER_INVALID', 'Data anterior à referência da conta de origem.', { field: 'eventDate' }))
+    if (date.ok && date.value < destination.referenceDate) errors.push(domainError('CALENDAR_DATE_ORDER_INVALID', 'Data anterior à referência da conta de destino.', { field: 'eventDate' }))
+  }
+  if (errors.length || !amount.ok || !date.ok || !origin || !destination) return opErr(errors)
+  const updated: TransferRecord = {
+    ...current, originAccountId: origin.id, destinationAccountId: destination.id,
+    amountCents: amount.value, eventDate: date.value,
+    description: input.description === undefined ? current.description : input.description?.trim() || undefined,
+    updatedAt: ctx.nowIso,
+  }
+  const ev: BusinessHistoryEvent = {
+    id: ctx.generateId('hist'), userId: ctx.actorId, entityType: 'transfer',
+    entityId: current.id, action: 'updated', occurredAt: ctx.nowIso,
+    financialDate: updated.eventDate, summary: 'Transferência atualizada.',
+    before: { originAccountId: current.originAccountId, destinationAccountId: current.destinationAccountId, amountCents: current.amountCents, eventDate: current.eventDate },
+    after: { originAccountId: updated.originAccountId, destinationAccountId: updated.destinationAccountId, amountCents: updated.amountCents, eventDate: updated.eventDate },
+  }
+  const nextState = { ...state, transfers: state.transfers.map(item => item.id === current.id ? updated : item), historyEvents: [...state.historyEvents, ev] }
+  const integrity = validateLedgerIntegrity(nextState)
+  if (!integrity.ok) return opErr(integrity.errors)
+  const upperDate = computeLedgerUpperBoundDate(nextState, ctx.referenceToday, updated.eventDate)
+  const balances = computeConsolidatedBalances(nextState, upperDate)
+  if (!balances.ok) return opErr(balances.errors)
+  return opOk(nextState, updated, [ev])
+}
