@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  computeConsolidatedBalances,
-  validateLedgerIntegrity,
-} from '../../core/finance'
-import { createDemoWorkspaceState } from '../../core/v01DemoDataset'
+import { validateLedgerIntegrity } from '../../core/finance'
 import {
   applyFinanceOperation,
   createFinanceSessionState,
