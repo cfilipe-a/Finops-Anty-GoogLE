@@ -161,7 +161,7 @@ export function createTransfer(
   const integrity = validateLedgerIntegrity(nextState)
   if (!integrity.ok) return opErr(integrity.errors)
 
-  const balancesCheck = computeConsolidatedBalances(nextState, ctx.referenceToday)
+  const balancesCheck = computeConsolidatedBalances(nextState, transfer.eventDate)
   if (!balancesCheck.ok) return opErr(balancesCheck.errors)
 
   return opOk(nextState, transfer, [historyEvent])
