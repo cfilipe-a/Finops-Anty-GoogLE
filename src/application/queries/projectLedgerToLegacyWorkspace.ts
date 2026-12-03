@@ -166,27 +166,9 @@ export function projectLedgerToLegacyWorkspace(
     })
   }
 
-  // Benefit credits are intentionally projected only for the benefit detail's legacy
-  // activity list. They remain BenefitLedgerEntry records, never IncomeRecord entries.
-  for (const entry of ledger.benefitEntries) {
-    if (entry.kind !== 'credit') continue
-    transactions.push({
-      id: `benefit-credit-view-${entry.id}`,
-      kind: 'income',
-      title: entry.description,
-      amountCents: entry.amountCents,
-      date: entry.eventDate,
-      category: 'work',
-      accountId: entry.benefitAccountId,
-      payments: [{
-        id: entry.id,
-        amountCents: entry.amountCents,
-        date: entry.eventDate,
-        accountId: entry.benefitAccountId,
-      }],
-      notes: entry.reason,
-    })
-  }
+  // BenefitLedgerEntry records are deliberately not represented as legacy income
+  // transactions: the V0.1 summary counts every income transaction as bank income.
+  // Benefit activity will receive its own native read model in stage 1.7.4.
 
   transactions.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
 
