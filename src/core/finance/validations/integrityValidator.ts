@@ -385,6 +385,12 @@ function validateSettlementList(
       )
     }
 
+    if (s.source.type === 'account') {
+      const sourceAccount = accountMap.get(s.source.accountId)
+      if (sourceAccount?.group === 'benefit' && entityType !== 'expense') {
+        errors.push(domainError('ACCOUNT_INVALID_GROUP_FOR_OPERATION', 'Benefícios só podem ser usados como fonte de pagamento de despesas.', { field: 'payments.source.accountId', entityType, entityId }))
+      }
+    }
     if (validAmount && !s.reversedBySettlementId) {
       activeAmounts.push(s.amountCents)
     }
@@ -457,6 +463,7 @@ export function validateLedgerIntegrity(
   // 1. Index every collection enforcing unique IDs
   const accountMap = indexByUniqueId(state.accounts, 'account', errors)
   indexByUniqueId(state.benefitEntries, 'benefit_entry', errors)
+  indexByUniqueId(state.benefitCycleClosures, 'benefit_cycle', errors)
   const expenseMap = indexByUniqueId(state.expenses, 'expense', errors)
   const incomeMap = indexByUniqueId(state.incomes, 'income', errors)
   const transferMap = indexByUniqueId(state.transfers, 'transfer', errors)
@@ -637,6 +644,21 @@ export function validateLedgerIntegrity(
     }
   }
 
+  // 2.1 Benefit cycle closures are explicit, unique per account and month.
+  const closedBenefitCycles = new Set<string>()
+  for (const closure of state.benefitCycleClosures) {
+    const key = closure.benefitAccountId + ':' + closure.cycleMonth
+    if (closedBenefitCycles.has(key)) errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'Ciclo de benefício possui mais de um fechamento.', { entityType: 'benefit_cycle', entityId: closure.id }))
+    closedBenefitCycles.add(key)
+    const account = accountMap.get(closure.benefitAccountId)
+    if (!account || account.group !== 'benefit') errors.push(domainError('BENEFIT_ENTRY_INVALID_ACCOUNT', 'Fechamento deve apontar para uma conta de benefício.', { field: 'benefitAccountId', entityType: 'benefit_cycle', entityId: closure.id }))
+    if (!isValidYearMonth(closure.cycleMonth)) errors.push(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Mês do ciclo de benefício inválido.', { field: 'cycleMonth', entityType: 'benefit_cycle', entityId: closure.id }))
+    if (!isValidCalendarDate(closure.closingDate) || closure.closingDate.slice(0, 7) !== closure.cycleMonth) errors.push(domainError('CALENDAR_INVALID_DATE', 'Data de fechamento não corresponde ao mês do ciclo.', { field: 'closingDate', entityType: 'benefit_cycle', entityId: closure.id }))
+    validateNonNegativeCentsField(errors, closure.expiredAmountCents, 'expiredAmountCents', 'benefit_cycle', closure.id)
+    if (!isSafeCents(closure.carriedOverCents)) errors.push(domainError('MONEY_NOT_SAFE_INTEGER', 'Saldo transportado deve ser inteiro seguro em centavos.', { field: 'carriedOverCents', entityType: 'benefit_cycle', entityId: closure.id }))
+    if (!isValidIsoTimestamp(closure.closedAt)) errors.push(domainError('CALENDAR_INVALID_TIMESTAMP', 'Data/hora do fechamento inválida.', { field: 'closedAt', entityType: 'benefit_cycle', entityId: closure.id }))
+  }
+
   // 3. Benefit Ledger Entries
   for (const entry of state.benefitEntries) {
     pushIfEmpty(errors, entry.description, 'description', 'benefit_entry', entry.id)
@@ -683,6 +705,10 @@ export function validateLedgerIntegrity(
         }),
       )
     }
+    if (entry.kind === 'expiration' && entry.cycleMonth === undefined) errors.push(domainError('CALENDAR_INVALID_YEAR_MONTH', 'Expiração deve identificar o ciclo fechado.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
+    const entryClosure = entry.cycleMonth === undefined ? undefined : state.benefitCycleClosures.find((item) => item.benefitAccountId === entry.benefitAccountId && item.cycleMonth === entry.cycleMonth)
+    if (entry.kind !== 'expiration' && entryClosure && (entry.eventDate > entryClosure.closingDate || entry.createdAt > entryClosure.closedAt)) errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'Não é permitido lançar crédito ou ajuste após o fechamento do ciclo.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
+    if (entry.kind === 'expiration' && entry.cycleMonth !== undefined && !closedBenefitCycles.has(entry.benefitAccountId + ':' + entry.cycleMonth)) errors.push(domainError('BENEFIT_CYCLE_ALREADY_CLOSED', 'Expiração deve estar vinculada a um fechamento explícito do ciclo.', { field: 'cycleMonth', entityType: 'benefit_entry', entityId: entry.id }))
     if (entry.cycleMonth !== undefined && !isValidYearMonth(entry.cycleMonth)) {
       errors.push(
         domainError(
@@ -2852,6 +2878,10 @@ export function validateLedgerIntegrity(
             },
           ),
         )
+      }
+      if (sumP.ok && loan.status !== 'cancelled') {
+        const expectedStatus = sumP.value === 0 ? 'open' : sumP.value === loan.principalAmountCents ? 'settled' : 'partial'
+        if (loan.status !== expectedStatus) errors.push(domainError('LOAN_STATUS_MISMATCH', 'Status do empréstimo não corresponde ao principal amortizado.', { field: 'status', entityType: 'loan', entityId: loan.id, details: { expectedStatus, actualStatus: loan.status } }))
       }
     }
   }

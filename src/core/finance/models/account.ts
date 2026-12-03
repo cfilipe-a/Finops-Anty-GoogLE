@@ -65,6 +65,17 @@ export interface Account {
  */
 export type BenefitLedgerEntryKind = 'credit' | 'expiration' | 'adjustment'
 
+export interface BenefitCycleClosure {
+  readonly id: string
+  readonly userId?: string
+  readonly benefitAccountId: string
+  readonly cycleMonth: YearMonth
+  readonly closingDate: CalendarDate
+  readonly expiredAmountCents: SafeCents
+  readonly carriedOverCents: SafeCents
+  readonly closedAt: IsoTimestamp
+}
+
 export interface BenefitLedgerEntry {
   readonly id: string
   readonly userId?: string
