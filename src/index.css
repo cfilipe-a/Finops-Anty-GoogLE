@@ -1,8 +1,0 @@
-/* FinOps 2.0 — Master Stylesheet Entrypoint */
-@import '@fontsource-variable/plus-jakarta-sans';
-@import '@fontsource-variable/jetbrains-mono';
-@import './design-system/tokens.css';
-@import './design-system/reset.css';
-@import './design-system/surfaces.css';
-@import './design-system/components.css';
-@import './design-system/native-app.css';

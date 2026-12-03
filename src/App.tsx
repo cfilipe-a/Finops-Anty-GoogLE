@@ -25,6 +25,7 @@ import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspac
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
 import { projectLedgerToLegacyWorkspace } from './application/queries/projectLedgerToLegacyWorkspace'
 import { buildLedgerDashboardReadModel } from './application/queries/buildLedgerDashboardReadModel'
+import { buildAccountsReadModel } from './application/queries/buildAccountsReadModel'
 import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
@@ -213,6 +214,10 @@ export function App() {
     [activeLedger, selectedMonth],
   )
   const summary = dashboard.summary
+  const accountsReadModel = useMemo(
+    () => buildAccountsReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    [activeLedger, selectedMonth],
+  )
   const projection3m = dashboard.projection3m
   const projection6m = dashboard.projection6m
   const projection12m = dashboard.projection12m
@@ -522,55 +527,6 @@ export function App() {
     }
   }
 
-  const handleRegisterBenefitMovement = (payload: {
-    benefitId: string
-    operation: 'credit' | 'usage'
-    title: string
-    amountCents: number
-    date: string
-    category: CategoryKey
-  }) => {
-    const newTx: TransactionRecord = {
-      id: createSessionId('tx'),
-      kind: payload.operation === 'credit' ? 'income' : 'expense',
-      title: payload.title,
-      amountCents: payload.amountCents,
-      date: payload.date,
-      category: payload.category,
-      accountId: payload.benefitId,
-      payments: [
-        {
-          id: createSessionId('pay'),
-          amountCents: payload.amountCents,
-          date: payload.date,
-          accountId: payload.benefitId,
-        },
-      ],
-    }
-
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      transactions: [newTx, ...prev.transactions],
-    }))
-
-    setToastMessage(
-      payload.operation === 'credit'
-        ? `Crédito de ${formatBRL(payload.amountCents)} registrado no benefício`
-        : `Utilização de ${formatBRL(payload.amountCents)} registrada no benefício`,
-    )
-  }
-
-  const detailBenefit: ComputedAccount | null = detailBenefitId
-    ? (summary.accounts.find(
-        (a) => a.id === detailBenefitId && a.group === 'benefit',
-      ) ?? null)
-    : null
-
-  const defaultEventDate =
-    selectedMonth === DEFAULT_SELECTED_MONTH
-      ? DEMO_REFERENCE_TODAY
-      : `${selectedMonth}-10`
-
   return (
     <AppShell
       activeArea={activeArea}
@@ -788,22 +744,26 @@ export function App() {
         <AccountsScreen
           selectedMonth={selectedMonth}
           privacyHidden={privacyHidden}
-          summary={summary}
+          accounts={accountsReadModel}
           onOpenNewEntity={handleOpenNewAccountEntity}
-          onEditAccount={(acc) => {
+          onEditAccount={(accountId) => {
+            const account = activeWorkspace.accounts.find((item) => item.id === accountId)
+            if (!account) return
             setEditingCard(null)
-            setEditingAccount(acc)
-            setAccountSheetKind(acc.group)
+            setEditingAccount(account)
+            setAccountSheetKind(account.group)
             setAccountSheetOpen(true)
           }}
           onSelectBenefit={(benefitId) => setDetailBenefitId(benefitId)}
-          onEditCard={(card) => {
+          onEditCard={(cardId) => {
+            const card = activeWorkspace.cards.find((item) => item.id === cardId)
+            if (!card) return
             setEditingAccount(null)
             setEditingCard(card)
             setAccountSheetKind('card')
             setAccountSheetOpen(true)
           }}
-          onPayInvoice={(card) => setPayingInvoiceCardId(card.id)}
+          onPayInvoice={(cardId) => setPayingInvoiceCardId(cardId)}
         />
       ) : null}
 
