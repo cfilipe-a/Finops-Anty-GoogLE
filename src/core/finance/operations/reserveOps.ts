@@ -223,6 +223,7 @@ export function updateOrganizationalReserve(
     ...existing,
     name: nextName,
     amountCents: nextAmount,
+    accountId: nextAccount?.id ?? existing.accountId,
     notes: nextNotes,
     updatedAt: ctx.nowIso,
   }
