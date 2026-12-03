@@ -383,3 +383,66 @@ export function recordInvoiceReconciliation(
     historyEvents: [...state.historyEvents, history],
   }, updated, history)
 }
+
+
+export interface UpdateCreditCardInput {
+  readonly cardId: string
+  readonly name?: string
+  readonly last4?: string
+  readonly limitCents?: number
+  readonly closingDay?: number
+  readonly dueDay?: number
+  readonly defaultPaymentAccountId?: string | null
+}
+
+/** Updates card configuration without rewriting purchases, installments or invoice history. */
+export function updateCreditCard(
+  state: FinanceLedgerState,
+  input: UpdateCreditCardInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<CreditCard> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const current = state.cards.find(item => item.id === input.cardId)
+  if (!current || current.status !== 'active') {
+    return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão ativo não encontrado.', { field: 'cardId', entityType: 'card', entityId: input.cardId }))
+  }
+  const name = input.name === undefined ? current.name : input.name.trim()
+  const last4 = input.last4 === undefined ? current.last4 : input.last4
+  const limit = input.limitCents === undefined ? current.limitCents : input.limitCents
+  const closingDay = input.closingDay === undefined ? current.closingDay : input.closingDay
+  const dueDay = input.dueDay === undefined ? current.dueDay : input.dueDay
+  const defaultAccountId = input.defaultPaymentAccountId === undefined ? current.defaultPaymentAccountId : input.defaultPaymentAccountId ?? undefined
+  const errors: DomainError[] = []
+  if (!name) errors.push(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Nome do cartão é obrigatório.', { field: 'name', entityType: 'card' }))
+  if (!/^\\d{4}$/.test(last4)) errors.push(domainError('CARD_INVALID_LAST4', 'Informe exatamente os 4 últimos dígitos.', { field: 'last4', entityType: 'card' }))
+  if (!Number.isSafeInteger(limit) || limit < 0) errors.push(domainError('MONEY_NOT_SAFE_INTEGER', 'Limite deve ser um valor não negativo em centavos.', { field: 'limitCents', entityType: 'card' }))
+  if (![closingDay,dueDay].every(day => Number.isSafeInteger(day) && day >= 1 && day <= 31)) errors.push(domainError('CALENDAR_INVALID_DAY_OF_MONTH', 'Dias de fechamento e vencimento devem estar entre 1 e 31.', { entityType: 'card' }))
+  const account = defaultAccountId ? state.accounts.find(item => item.id === defaultAccountId) : undefined
+  if (defaultAccountId && (!account || account.group === 'benefit' || account.status !== 'active')) errors.push(domainError('CARD_DEFAULT_ACCOUNT_INVALID', 'Conta padrão não encontrada, arquivada ou é uma conta de benefício.', { field: 'defaultPaymentAccountId', entityType: 'card' }))
+  if (errors.length) return opErr(errors)
+  const updated: CreditCard = { ...current, name, last4, limitCents: limit as CreditCard['limitCents'], closingDay: closingDay as CreditCard['closingDay'], dueDay: dueDay as CreditCard['dueDay'], defaultPaymentAccountId: defaultAccountId, updatedAt: ctx.nowIso }
+  const history = event(ctx, 'card', current.id, 'updated', ctx.referenceToday, `Configurações do cartão "${name}" atualizadas.`)
+  return finish({ ...state, cards: state.cards.map(item => item.id === current.id ? updated : item), historyEvents: [...state.historyEvents, history] }, updated, history)
+}
+
+export interface ArchiveCreditCardInput {
+  readonly cardId: string
+  readonly reason?: string
+}
+
+/** Archives a card while retaining all purchases, installments, invoices and payments. */
+export function archiveCreditCard(
+  state: FinanceLedgerState,
+  input: ArchiveCreditCardInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<CreditCard> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const current = state.cards.find(item => item.id === input.cardId)
+  if (!current) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { field: 'cardId', entityType: 'card', entityId: input.cardId }))
+  if (current.status === 'archived') return opErr(domainError('TRANSACTION_NOT_ACTIVE', 'Cartão já está arquivado.', { entityType: 'card', entityId: current.id }))
+  const archived: CreditCard = { ...current, status: 'archived', archivedAt: ctx.nowIso, updatedAt: ctx.nowIso }
+  const history = event(ctx, 'card', current.id, 'archived', ctx.referenceToday, `Cartão "${current.name}" arquivado.${input.reason ? ' Motivo: ' + input.reason : ''}`)
+  return finish({ ...state, cards: state.cards.map(item => item.id === current.id ? archived : item), historyEvents: [...state.historyEvents, history] }, archived, history)
+}
