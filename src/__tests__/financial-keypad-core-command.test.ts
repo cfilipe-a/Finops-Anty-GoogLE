@@ -86,7 +86,7 @@ describe('Financial Core keypad commands', () => {
         createdAt: '2026-12-01T12:00:00.000Z',
         updatedAt: '2026-12-01T12:00:00.000Z',
       }],
-    } as import('../core/finance').FinanceLedgerState
+    } as unknown as import('../core/finance').FinanceLedgerState
 
     const result = executeFinancialKeypadCommand(
       seeded,
@@ -109,9 +109,7 @@ describe('Financial Core keypad commands', () => {
   })
 
   it('commits a quick-entry command only to the selected user session', () => {
-    const initial = createFinanceSessionState({
-      createdAt: '2026-12-03T12:00:00.000Z' as import('../core/finance').IsoTimestamp,
-    })
+    const initial = createFinanceSessionState()
     const userSession = selectFinanceWorkspaceMode(initial, 'user')
     const result = executeFinancialKeypadCommandForSession(
       userSession,
