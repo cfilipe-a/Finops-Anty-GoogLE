@@ -9,6 +9,7 @@ import {
   computeExpenseSituation,
   createAccount,
   createCreditCard,
+  createExpense,
   createCardPurchase,
   createEmptyLedgerState,
   reverseSettlement,
@@ -141,7 +142,7 @@ describe('Finance Core — regressão financeira integrada', () => {
     })
 
     const debt = value(calculateCardDebtSummary(excessPayment.nextState, card.result.id, '2026-12-22'))
-    expect(debt).toMatchObject({
+    expect(debt.value).toMatchObject({
       totalDebtCents: 0,
       availableLimitCents: 20_000,
       utilizationPct: 0,
