@@ -125,10 +125,10 @@ describe('FinOps 2.0 — Fase V0.1 (Protótipo Visual Interativo em Memória)', 
       within(detailDialog).getByRole('button', { name: /excluir/i }),
     )
 
-    // Ao excluir a despesa, voltamos para Início e saldo real volta a R$ 1.000,00
+    // Cancelar a despesa preserva a liquidação já efetivada no histórico financeiro.
     await user.click(within(dock).getByRole('button', { name: 'Início' }))
     expect(document.getElementById('home-real-balance')?.textContent).toBe(
-      '1.000,00',
+      '750,00',
     )
 
     // 4. Botão Reiniciar limpa a sessão do usuário completamente
