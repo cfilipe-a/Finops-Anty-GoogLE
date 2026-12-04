@@ -64,7 +64,7 @@ describe('Finance Core — regressão financeira integrada', () => {
     })
 
     const reversed = value(reverseSettlement(second.nextState, {
-      settlementId: second.result.settlement.id,
+      settlementId: second.result.id,
       reversalDate: '2026-12-04',
       reason: 'Pagamento duplicado',
     }, ctx))
@@ -166,7 +166,7 @@ describe('Finance Core — regressão financeira integrada', () => {
     }, ctx))
 
     const debt = value(calculateCardDebtSummary(purchase.nextState, card.result.id, '2026-12-06'))
-    expect(debt).toMatchObject({
+    expect(debt.value).toMatchObject({
       totalDebtCents: 12_500,
       availableLimitCents: -2_500,
       utilizationPct: 125,
