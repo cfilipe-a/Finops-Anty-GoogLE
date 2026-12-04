@@ -20,7 +20,7 @@ import { TransactionDetailSheet } from './app/sheets/TransactionDetailSheet'
 import { AppShell } from './app/shell/AppShell'
 import { GlobalSheets } from './app/shell/GlobalSheets'
 import { DEFAULT_SELECTED_MONTH } from './core/v01DemoDataset'
-import type { CommitmentView, ComputedAccount, ComputedCard } from './core/v01FinanceEngine'
+import type { ComputedAccount, ComputedCard } from './core/v01FinanceEngine'
 import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
 import { projectLedgerToLegacyWorkspace } from './application/queries/projectLedgerToLegacyWorkspace'
@@ -28,6 +28,7 @@ import { buildLedgerDashboardReadModel } from './application/queries/buildLedger
 import { buildAccountsReadModel } from './application/queries/buildAccountsReadModel'
 import { buildTransactionsReadModel } from './application/queries/buildTransactionsReadModel'
 import { buildPlanningReadModel } from './application/queries/buildPlanningReadModel'
+import { buildOverviewReadModel } from './application/queries/buildOverviewReadModel'
 import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
@@ -226,6 +227,10 @@ export function App() {
   )
   const planningReadModel = useMemo(
     () => buildPlanningReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    [activeLedger, selectedMonth],
+  )
+  const overviewReadModel = useMemo(
+    () => buildOverviewReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
     [activeLedger, selectedMonth],
   )
   const projection3m = dashboard.projection3m
@@ -519,7 +524,7 @@ export function App() {
   const defaultEventDate = createOperationContext().referenceToday
 
   // --- Clicking any Commitment opens its real detail/payment sheet ---
-  const handleSelectCommitment = (commitment: CommitmentView) => {
+  const handleSelectCommitment = (commitment: { sourceId: string; sourceType: 'expense' | 'invoice' | 'recurrence' }) => {
     if (commitment.sourceType === 'expense') {
       setDetailTxId(commitment.sourceId)
     } else if (commitment.sourceType === 'invoice') {
@@ -727,8 +732,7 @@ export function App() {
           canGoPrevMonth={monthIndex > 0}
           canGoNextMonth={monthIndex < CALENDAR_PERIODS.length - 1}
           privacyHidden={privacyHidden}
-          summary={summary}
-          projectionSeries={projection3m}
+          readModel={overviewReadModel}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>

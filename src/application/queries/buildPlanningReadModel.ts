@@ -33,6 +33,7 @@ export interface PlanningCommitment {
   readonly date: string
   readonly remainingCents: number
   readonly isUrgent: boolean
+  readonly isOverdue: boolean
 }
 export interface PlanningGoalItem {
   readonly id: string
@@ -135,7 +136,7 @@ export function buildPlanningReadModel(ledger: FinanceLedgerState, selectedMonth
       title: expense.description,
       subtitle: situation.settledAmountCents > 0 ? (account?.name ?? 'Sem conta') + ' · Parcial' : (account?.name ?? 'Sem conta definida'),
       date: situation.effectiveDueDate, remainingCents: situation.pendingAmountCents,
-      isUrgent: diff < 0 || diff <= 3,
+      isUrgent: diff < 0 || diff <= 3, isOverdue: diff < 0,
     })
   }
   for (const card of ledger.cards.filter(item => item.status === 'active')) {
@@ -145,7 +146,7 @@ export function buildPlanningReadModel(ledger: FinanceLedgerState, selectedMonth
     monthCommitments.push({
       id: 'cm-inv-' + card.id + '-' + selectedMonth, sourceId: card.id, sourceType: 'invoice',
       title: 'Fatura ' + card.name, subtitle: '••' + card.last4 + ' · Vencimento dia ' + invoice.dueDate.slice(8,10),
-      date: invoice.dueDate, remainingCents: invoice.remainingCents, isUrgent: diff < 0 || diff <= 3,
+      date: invoice.dueDate, remainingCents: invoice.remainingCents, isUrgent: diff < 0 || diff <= 3, isOverdue: diff < 0,
     })
   }
   const schedule = unwrap(buildRecurrenceSchedule(ledger, monthStart, monthEnd))
@@ -159,7 +160,7 @@ export function buildPlanningReadModel(ledger: FinanceLedgerState, selectedMonth
       sourceId: occurrence.recurrenceId, sourceType: 'recurrence',
       title: occurrence.description, subtitle: 'Recorrência prevista',
       date: occurrence.scheduledDate, remainingCents: occurrence.amountCents,
-      isUrgent: diff < 0 || diff <= 3,
+      isUrgent: diff < 0 || diff <= 3, isOverdue: diff < 0,
     })
   }
   monthCommitments.sort((a,b) => a.date.localeCompare(b.date))
