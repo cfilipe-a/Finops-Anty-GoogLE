@@ -29,6 +29,7 @@ import { buildAccountsReadModel } from './application/queries/buildAccountsReadM
 import { buildTransactionsReadModel } from './application/queries/buildTransactionsReadModel'
 import { buildPlanningReadModel } from './application/queries/buildPlanningReadModel'
 import { buildOverviewReadModel } from './application/queries/buildOverviewReadModel'
+import { buildAnalysisReadModel } from './application/queries/buildAnalysisReadModel'
 import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
@@ -231,6 +232,10 @@ export function App() {
   )
   const overviewReadModel = useMemo(
     () => buildOverviewReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    [activeLedger, selectedMonth],
+  )
+  const analysisReadModel = useMemo(
+    () => buildAnalysisReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
     [activeLedger, selectedMonth],
   )
   const projection3m = dashboard.projection3m
@@ -852,7 +857,7 @@ export function App() {
           canGoPrevMonth={monthIndex > 0}
           canGoNextMonth={monthIndex < CALENDAR_PERIODS.length - 1}
           privacyHidden={privacyHidden}
-          summary={summary}
+          readModel={analysisReadModel}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>
