@@ -6,10 +6,10 @@ import { Button } from '../../components/ui/Button'
 import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import type { ComputedCard } from '../../core/v01FinanceEngine'
 import type { Account, AccountSubtype, BenefitType, CreditCard } from '../../core/finance'
 import type { CreateAccountInput, CreateCreditCardInput } from '../../core/finance'
 import type { AccountListItem } from '../../application/queries/buildAccountsReadModel'
+import type { DashboardCardItem } from '../../application/queries/buildLedgerDashboardReadModel'
 import { formatBRL } from '../../utils/formatCurrency'
 
 export type AccountEntityKind = 'checking' | 'vault' | 'card' | 'benefit'
@@ -443,7 +443,7 @@ export function AccountFormSheet({
 }
 
 interface PayInvoiceSheetProps {
-  card: ComputedCard | null
+  card: DashboardCardItem | null
   accounts: readonly AccountListItem[]
   defaultDate: string
   onClose: () => void

@@ -20,7 +20,6 @@ import { TransactionDetailSheet } from './app/sheets/TransactionDetailSheet'
 import { AppShell } from './app/shell/AppShell'
 import { GlobalSheets } from './app/shell/GlobalSheets'
 import { DEFAULT_SELECTED_MONTH } from './core/v01DemoDataset'
-import type { ComputedCard } from './core/v01FinanceEngine'
 import type { Account, CreditCard } from './core/finance'
 import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
@@ -246,7 +245,7 @@ export function App() {
     ? buildTransactionDetailReadModel(activeLedger, detailTxId, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday)
     : null
 
-  const payingInvoiceCard: ComputedCard | null = payingInvoiceCardId
+  const payingInvoiceCard = payingInvoiceCardId
     ? (summary.cards.find((c) => c.id === payingInvoiceCardId) ?? null)
     : null
 

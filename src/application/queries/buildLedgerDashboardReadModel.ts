@@ -7,16 +7,7 @@ import {
   computeUnifiedProjection,
   buildRecurrenceSchedule,
 } from '../../core/finance'
-import type {
-  FinancialSummary,
-  ComputedAccount,
-  ComputedCard,
-  CommitmentView,
-  ProjectionMonthPoint,
-  ProjectionDayPoint,
-} from '../../core/v01FinanceEngine'
-import type { CategoryKey } from '../../core/v01Types'
-import { projectLedgerToLegacyWorkspace } from './projectLedgerToLegacyWorkspace'
+import type { Account, CreditCard, FinanceLedgerState } from '../../core/finance'
 
 const SHORT_MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez']
 const safe = <T,>(result: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly errors: readonly { readonly message: string }[] }): T => {
@@ -24,9 +15,10 @@ const safe = <T,>(result: { readonly ok: true; readonly value: T } | { readonly 
   return result.value
 }
 const shortMonth = (month: string) => SHORT_MONTHS[Number(month.slice(5, 7)) - 1] ?? month
-const category = (value: string | null): CategoryKey => {
+export type DashboardCategory = 'housing' | 'food' | 'transport' | 'health' | 'subscriptions' | 'leisure' | 'work' | 'other' | 'transfer' | 'invoice_payment'
+const category = (value: string | null): DashboardCategory => {
   const known: readonly string[] = ['housing','food','transport','health','subscriptions','leisure','work','other','transfer','invoice_payment']
-  return known.includes(value ?? '') ? value as CategoryKey : 'other'
+  return known.includes(value ?? '') ? value as DashboardCategory : 'other'
 }
 const dateOf = (month: string, day: number) => {
   const last = new Date(Date.UTC(Number(month.slice(0,4)), Number(month.slice(5,7)), 0)).getUTCDate()
@@ -34,34 +26,50 @@ const dateOf = (month: string, day: number) => {
 }
 const dayDiff = (a: string, b: string) => Math.floor((Date.parse(a+'T00:00:00Z') - Date.parse(b+'T00:00:00Z')) / 86400000)
 
-export interface LedgerDashboardReadModel {
-  readonly summary: FinancialSummary
-  readonly projection3m: ProjectionMonthPoint[]
-  readonly projection6m: ProjectionMonthPoint[]
-  readonly projection12m: ProjectionMonthPoint[]
-  readonly dailyProjection: ProjectionDayPoint[]
+export interface DashboardAccountItem { readonly id: string; readonly name: string; readonly group: Account['group']; readonly institution?: string; readonly benefitType?: Account['benefitType']; readonly archived: boolean; readonly currentBalanceCents: number }
+export interface DashboardCardItem extends CreditCard {
+  readonly currentInvoice: { readonly cardId: string; readonly cardName: string; readonly last4: string; readonly month: string; readonly dueDay: number; readonly closingDay: number; readonly totalCents: number; readonly paidCents: number; readonly remainingCents: number; readonly status: 'empty' | 'open' | 'partial' | 'paid' }
+  readonly totalDebtCents: number; readonly availableLimitCents: number; readonly utilizationPct: number
 }
-
-/** Dashboard compatibility read model. All financial values originate in Core calculations. */
+export interface DashboardCommitmentItem { readonly id: string; readonly sourceId: string; readonly sourceType: 'expense' | 'invoice' | 'recurrence'; readonly title: string; readonly subtitle: string; readonly date: string; readonly amountCents: number; readonly remainingCents: number; readonly isPartial: boolean; readonly isOverdue: boolean; readonly isUrgent: boolean }
+export interface DashboardProjectionMonthPoint { readonly month: string; readonly shortLabel: string; readonly expectedIncomeCents: number; readonly expectedCommitmentsCents: number; readonly netDeltaCents: number; readonly projectedEndCents: number; readonly isNegative: boolean }
+export interface DashboardProjectionDayPoint { readonly day: number; readonly date: string; readonly deltaCents: number; readonly projectedBalanceCents: number; readonly isNegative: boolean }
+export interface LedgerDashboardSummary {
+  readonly accounts: DashboardAccountItem[]; readonly cards: DashboardCardItem[]
+  readonly checkingBalanceCents: number; readonly vaultsBalanceCents: number; readonly benefitsBalanceCents: number
+  readonly realBalanceCents: number; readonly organizationalReservesCents: number; readonly totalReservedCents: number; readonly availableBalanceCents: number
+  readonly monthCommitments: DashboardCommitmentItem[]; readonly monthExpectedIncomeCents: number; readonly monthExpectedCommitmentsCents: number
+  readonly monthProjectedEndCents: number; readonly monthNetDeltaCents: number; readonly monthIncomeReceivedCents: number; readonly monthExpensesTotalCents: number; readonly monthResultCents: number
+  readonly categoryBreakdown: { category: DashboardCategory; spentCents: number; sharePct: number }[]
+  readonly budgetComparisons: { budget: { id: string; category: DashboardCategory; limitCents: number; month: string }; spentCents: number; remainingCents: number; usedPct: number; overBudget: boolean }[]
+  readonly monthlyEvolution: { month: string; shortLabel: string; incomeCents: number; expenseCents: number }[]; readonly hasAnyFinancialData: boolean
+}
+export interface LedgerDashboardReadModel {
+  readonly summary: LedgerDashboardSummary
+  readonly projection3m: DashboardProjectionMonthPoint[]
+  readonly projection6m: DashboardProjectionMonthPoint[]
+  readonly projection12m: DashboardProjectionMonthPoint[]
+  readonly dailyProjection: DashboardProjectionDayPoint[]
+}
+/** Dashboard read model. Financial values originate in Finance Core calculations. */
 export function buildLedgerDashboardReadModel(
   ledger: FinanceLedgerState,
   selectedMonth: string,
   referenceToday: string,
 ): LedgerDashboardReadModel {
-  const workspace = projectLedgerToLegacyWorkspace(ledger)
   const balances = safe(computeConsolidatedBalances(ledger, referenceToday))
   const analysis = safe(computeMonthlyAnalysis(ledger, selectedMonth))
   const budgetResults = safe(computeBudgetComparisons(ledger, selectedMonth))
-  const accounts: ComputedAccount[] = workspace.accounts.map(account => {
+  const accounts: DashboardAccountItem[] = ledger.accounts.map(account => {
     const snapshot = balances.accounts.find(item => item.accountId === account.id)
-    return { ...account, currentBalanceCents: snapshot?.currentBalanceCents ?? 0 }
+    return { id: account.id, name: account.name, group: account.group, institution: account.institution ?? account.description, benefitType: account.benefitType, archived: account.status === 'archived', currentBalanceCents: snapshot?.currentBalanceCents ?? 0 }
   })
   const monthsForCards = new Set<string>([
     selectedMonth,
     ...ledger.cardInstallments.map(item => item.invoiceMonth),
     ...ledger.cardInvoices.map(item => item.cycleMonth),
   ])
-  const cards: ComputedCard[] = workspace.cards.map(card => {
+  const cards: DashboardCardItem[] = ledger.cards.filter(card => card.status === 'active').map(card => {
     const summaries = [...monthsForCards].map(month => safe(calculateInvoiceSummary(ledger, card.id, month, referenceToday)))
     const current = safe(calculateInvoiceSummary(ledger, card.id, selectedMonth, referenceToday))
     const debt = summaries.reduce((sum, invoice) => sum + Math.max(0, invoice.remainingCents), 0)
@@ -79,7 +87,7 @@ export function buildLedgerDashboardReadModel(
       utilizationPct: card.limitCents > 0 ? Math.min(100,Math.max(0,Math.round(debt/card.limitCents*100))) : 0,
     }
   })
-  const monthCommitments: CommitmentView[] = []
+  const monthCommitments: DashboardCommitmentItem[] = []
   for (const expense of ledger.expenses) {
     if (expense.lifecycleStatus !== 'active' || (expense.dueDate ?? expense.eventDate).slice(0,7) !== selectedMonth) continue
     const expectedAccount = expense.expectedAccountId
@@ -131,7 +139,7 @@ export function buildLedgerDashboardReadModel(
     })
   }
   monthCommitments.sort((a,b)=>a.date.localeCompare(b.date))
-  const project = (monthsCount: number): ProjectionMonthPoint[] => {
+  const project = (monthsCount: number): DashboardProjectionMonthPoint[] => {
     const endMonthDate = new Date(Date.UTC(Number(selectedMonth.slice(0,4)),Number(selectedMonth.slice(5,7))-1+monthsCount,0))
     const end = `${endMonthDate.getUTCFullYear()}-${String(endMonthDate.getUTCMonth()+1).padStart(2,'0')}-${String(endMonthDate.getUTCDate()).padStart(2,'0')}`
     const result = safe(computeUnifiedProjection(ledger,monthStart,end))
@@ -144,7 +152,7 @@ export function buildLedgerDashboardReadModel(
   }
   const projection3m=project(3), projection6m=project(6), projection12m=project(12)
   const daily = safe(computeUnifiedProjection(ledger,monthStart,monthEnd)).daily
-  const dailyProjection: ProjectionDayPoint[] = daily.map(point => ({
+  const dailyProjection: DashboardProjectionDayPoint[] = daily.map(point => ({
     day:Number(point.date.slice(8,10)),date:point.date,
     deltaCents:point.incomeCents-point.expenseCents,
     projectedBalanceCents:point.closingBalanceCents,isNegative:point.closingBalanceCents<0,
@@ -154,7 +162,7 @@ export function buildLedgerDashboardReadModel(
   const monthExpectedIncomeCents = projection3m[0]?.expectedIncomeCents ?? 0
   const monthExpectedCommitmentsCents = projection3m[0]?.expectedCommitmentsCents ?? monthCommitments.reduce((sum,item)=>sum+item.remainingCents,0)
   const monthNetDeltaCents = monthExpectedIncomeCents-monthExpectedCommitmentsCents
-  const budgetComparisons = budgetResults.map(item => ({
+  const budgetComparisons: LedgerDashboardSummary['budgetComparisons'] = budgetResults.map(item => ({
     budget: {
       id:item.budget.id,category:category(item.budget.categoryId) as never,
       limitCents:item.budget.limitCents,month:item.budget.month,
@@ -177,7 +185,7 @@ export function buildLedgerDashboardReadModel(
     const result = safe(computeMonthlyAnalysis(ledger,month))
     return {month,shortLabel:shortMonth(month),incomeCents:result.incomeReceivedCents,expenseCents:result.netExpenseCents}
   })
-  const summary: FinancialSummary = {
+  const summary: LedgerDashboardSummary = {
     accounts,cards,checkingBalanceCents,vaultsBalanceCents,
     benefitsBalanceCents:balances.benefitsBalanceCents,realBalanceCents:balances.realBalanceCents,
     organizationalReservesCents:balances.activeOrganizationalReservesCents,
