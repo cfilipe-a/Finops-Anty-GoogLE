@@ -9,6 +9,7 @@ import {
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { formatBRL } from '../../utils/formatCurrency'
 import type { AnalysisReadModel } from '../../application/queries/buildAnalysisReadModel'
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -20,7 +21,6 @@ const formatMonthFull = (month: string) => {
   const [year, value] = month.split('-').map(Number)
   return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, value - 1, 1)))
 }
-import { formatBRL } from '../../utils/formatCurrency'
 
 interface AnalysisScreenProps {
   selectedMonth: string
