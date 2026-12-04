@@ -12,6 +12,7 @@ import {
   cancelInvoicePayment,
   cancelTransfer,
   createCardPurchase,
+  updateCardPurchaseDetails,
   createExpense,
   createIncome,
   cancelExpense as importCancelExpense,
@@ -33,6 +34,7 @@ export interface FinancialKeypadCommandInput {
   readonly title: string
   readonly amountCents: number
   readonly date: string
+  readonly dueDate?: string
   readonly category: string
   readonly accountId?: string
   readonly destinationAccountId?: string
@@ -75,6 +77,7 @@ export function executeFinancialKeypadCommand(
         description: payload.title,
         amountCents: payload.amountCents,
         eventDate: payload.date,
+        dueDate: payload.dueDate ?? null,
         categoryId: payload.category,
         expectedAccountId: payload.accountId ?? null,
         notes: payload.notes ?? null,
@@ -86,7 +89,7 @@ export function executeFinancialKeypadCommand(
       description: payload.title,
       amountCents: payload.amountCents,
       eventDate: payload.date,
-      dueDate: payload.date,
+      dueDate: payload.dueDate ?? payload.date,
       categoryId: payload.category,
       expectedAccountId: payload.accountId,
       notes: payload.notes,
@@ -176,7 +179,8 @@ export function executeFinancialKeypadCommand(
 
   if (payload.kind === 'card') {
     if (payload.editingId) {
-      return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'A edição de compras parceladas será habilitada com a operação específica de alteração de compra no cartão.' }])
+      const updated = updateCardPurchaseDetails(ledger, { purchaseId: payload.editingId, description: payload.title, categoryId: payload.category, notes: payload.notes ?? null }, ctx)
+      return updated.ok ? success(updated.nextState, updated.historyEvents) : fail(updated.errors)
     }
     if (!payload.cardId) {
       return fail([{ code: 'ENTITY_REQUIRED_FIELD_MISSING', message: 'Selecione o cartão de crédito.' }])

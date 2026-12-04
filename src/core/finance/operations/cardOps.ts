@@ -514,3 +514,24 @@ export function cancelInvoicePayment(
     historyEvents: [...state.historyEvents, history],
   }, updated, history)
 }
+
+
+export interface UpdateCardPurchaseDetailsInput {
+  readonly purchaseId: string
+  readonly description: string
+  readonly categoryId?: string | null
+  readonly notes?: string | null
+}
+
+/** Updates descriptive purchase metadata without rebuilding or changing issued installments. */
+export function updateCardPurchaseDetails(state: FinanceLedgerState, input: UpdateCardPurchaseDetailsInput, ctx: OperationContext): LedgerOperationOutcome<CardPurchase> {
+  const ctxErr = contextErrors(ctx)
+  if (ctxErr) return opErr(ctxErr)
+  const current = state.cardPurchases.find(item => item.id === input.purchaseId)
+  if (!current || current.lifecycleStatus !== 'active') return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Compra ativa no cartão não encontrada.', { entityType: 'card_purchase', entityId: input.purchaseId }))
+  const description = input.description.trim()
+  if (!description) return opErr(domainError('ENTITY_REQUIRED_FIELD_MISSING', 'Descrição da compra é obrigatória.', { field: 'description', entityType: 'card_purchase', entityId: current.id }))
+  const updated: CardPurchase = { ...current, description, categoryId: input.categoryId === undefined ? current.categoryId : input.categoryId, notes: input.notes === undefined ? current.notes : input.notes?.trim() || undefined, updatedAt: ctx.nowIso }
+  const history = event(ctx, 'card_purchase', current.id, 'updated', current.purchaseDate, `Dados descritivos da compra "${description}" atualizados; parcelas preservadas.`)
+  return finish({ ...state, cardPurchases: state.cardPurchases.map(item => item.id === current.id ? updated : item), historyEvents: [...state.historyEvents, history] }, updated, history)
+}

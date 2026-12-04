@@ -53,11 +53,8 @@ import {
   type CreateCreditCardInput,
   type IsoTimestamp,
 } from './core/finance'
-import type {
-  CategoryKey,
-  TransactionRecord,
-  WorkspaceMode,
-} from './core/v01Types'
+import type { CategoryKey, WorkspaceMode } from './core/v01Types'
+import { buildTransactionDetailReadModel } from './application/queries/buildTransactionDetailReadModel'
 import type {
   CreateGoalInput,
   CreateOrganizationalReserveInput,
@@ -139,7 +136,7 @@ export function App() {
   // Modal / Sheet states
   const [activeSheet, setActiveSheet] = useState<ActiveSheetId>(null)
   const [quickTxKind, setQuickTxKind] = useState<QuickTxEntryKind>('expense')
-  const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null)
+  const [editingTx, setEditingTx] = useState<import('./application/queries/buildTransactionDetailReadModel').TransactionDetailItem | null>(null)
   const [detailTxId, setDetailTxId] = useState<string | null>(null)
 
   const [accountSheetOpen, setAccountSheetOpen] = useState(false)
@@ -250,7 +247,7 @@ export function App() {
   const dailyProjection = dashboard.dailyProjection
 
   const detailTx = detailTxId
-    ? (activeWorkspace.transactions.find((t) => t.id === detailTxId) ?? null)
+    ? buildTransactionDetailReadModel(activeLedger, detailTxId, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday)
     : null
 
   const payingInvoiceCard: ComputedCard | null = payingInvoiceCardId
@@ -628,7 +625,7 @@ export function App() {
             editingTransaction={editingTx}
             defaultDate={defaultEventDate}
             accounts={activeLedger.accounts}
-            cards={activeWorkspace.cards}
+            cards={activeLedger.cards}
             onClose={() => {
               setActiveSheet(null)
               setEditingTx(null)
@@ -640,8 +637,8 @@ export function App() {
           <TransactionDetailSheet
             key={detailTx?.id ?? 'closed-detail'}
             transaction={detailTx}
-            accounts={activeWorkspace.accounts}
-            cards={activeWorkspace.cards}
+            accounts={activeLedger.accounts}
+            cards={activeLedger.cards}
             privacyHidden={privacyHidden}
             defaultDate={defaultEventDate}
             onClose={() => setDetailTxId(null)}
