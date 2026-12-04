@@ -79,6 +79,7 @@ export function calculateCardDebtSummary(
   cardId: string,
   asOfDate?: string,
 ): DomainResult<CardDebtSummary> {
+  if (asOfDate !== undefined && !isValidCalendarDate(asOfDate)) return err(domainError('CALENDAR_INVALID_DATE', 'Data de referência da dívida inválida.', { field: 'asOfDate' }))
   const card = state.cards.find((item) => item.id === cardId)
   if (!card) return err(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { entityType: 'card', entityId: cardId }))
 
