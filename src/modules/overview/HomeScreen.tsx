@@ -17,6 +17,11 @@ import type { AreaId } from '../../app/navigation'
 import type { QuickTxEntryKind } from '../../app/sheets/FinancialKeypadSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import {
+  formatBRL,
+  formatShortDatePtBR,
+  formatSignedNumberOnlyBRL,
+} from '../../utils/formatCurrency'
 import type {
   OverviewReadModel,
   OverviewCommitment,
@@ -28,11 +33,6 @@ const formatMonth = (month: string, style: 'long' | 'short') => {
 }
 const formatMonthFull = (month: string) => formatMonth(month, 'long')
 const formatMonthShort = (month: string) => formatMonth(month, 'short')
-import {
-  formatBRL,
-  formatShortDatePtBR,
-  formatSignedNumberOnlyBRL,
-} from '../../utils/formatCurrency'
 
 interface HomeScreenProps {
   selectedMonth: string
