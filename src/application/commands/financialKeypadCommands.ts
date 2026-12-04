@@ -207,13 +207,13 @@ export function cancelFinancialMovement(
 ): LedgerOperationOutcome<FinanceLedgerState> {
   const expense = ledger.expenses.find((item) => item.id === movementId)
   if (expense) {
-    const result = importCancelExpense(ledger, expense.id, ctx)
+    const result = importCancelExpense(ledger, { expenseId: expense.id, reason: 'Cancelamento solicitado pela interface' }, ctx)
     return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
   }
 
   const income = ledger.incomes.find((item) => item.id === movementId)
   if (income) {
-    const result = importCancelIncome(ledger, income.id, ctx)
+    const result = importCancelIncome(ledger, { incomeId: income.id, reason: 'Cancelamento solicitado pela interface' }, ctx)
     return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
   }
 
