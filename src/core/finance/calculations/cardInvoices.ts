@@ -66,13 +66,14 @@ export interface CardDebtSummary {
   /** Sum of positive outstanding invoice balances; invoice credits do not offset other cycles. */
   readonly totalDebtCents: SafeCents
   readonly availableLimitCents: SafeCents
-  /** Utilization is bounded to the 0–100 display range. */
+  /** Actual utilization percentage; values above 100 indicate an over-limit balance. */
   readonly utilizationPct: number
 }
 
 /**
- * Calculates the consolidated outstanding debt and available limit for a card.
+ * Calculates consolidated outstanding debt, available limit and actual utilization.
  * The Finance Core owns invoice discovery, payment/refund treatment and limit math.
+ * The percentage is not rounded or capped: display components apply their own formatting.
  */
 export function calculateCardDebtSummary(
   state: FinanceLedgerState,
@@ -110,7 +111,7 @@ export function calculateCardDebtSummary(
     totalDebtCents: totalDebt.value,
     availableLimitCents: availableLimit.value,
     utilizationPct: card.limitCents > ZERO_CENTS
-      ? Math.min(100, Math.max(0, Math.round((totalDebt.value / card.limitCents) * 100)))
+      ? (totalDebt.value / card.limitCents) * 100
       : 0,
   })
 }
