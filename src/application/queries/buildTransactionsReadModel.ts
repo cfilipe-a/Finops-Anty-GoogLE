@@ -73,6 +73,12 @@ export function buildTransactionsReadModel(ledger: FinanceLedgerState, reference
     items.push({ id: payment.id, kind: 'invoice_payment', title: payment.note ?? 'Pagamento de fatura', amountCents: payment.amountCents, date: payment.paymentDate, category: 'invoice_payment', cardId: payment.cardId, accountId: payment.source.type === 'account' ? payment.source.accountId : undefined, originLabel: `${cards.get(payment.cardId) ?? 'Cartão'} · Fatura`, status: 'settled', statusLabel: 'Fatura paga', settledAmountCents: payment.amountCents })
   }
   items.sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+  const summary = {
+    selectedMonthIncomeCents: items.filter(item => item.kind === 'income' && item.date.slice(0, 7) === referenceDate.slice(0, 7)).reduce((total, item) => total + item.amountCents, 0),
+    selectedMonthExpenseCents: items.filter(item => (item.kind === 'expense' || item.kind === 'card') && item.date.slice(0, 7) === referenceDate.slice(0, 7)).reduce((total, item) => total + item.amountCents, 0),
+    allIncomeCents: items.filter(item => item.kind === 'income').reduce((total, item) => total + item.amountCents, 0),
+    allExpenseCents: items.filter(item => item.kind === 'expense' || item.kind === 'card').reduce((total, item) => total + item.amountCents, 0),
+  }
   const recurrences: RecurrenceListItem[] = ledger.recurrences.map(r => ({ id:r.id, kind:r.kind, description:r.description, amountCents:r.amountCents, frequency:r.frequency, startDate:r.startDate, dayOfMonth:r.dayOfMonth, status:r.status }))
-  return { transactions: items, recurrences }
+  return { transactions: items, recurrences, summary }
 }

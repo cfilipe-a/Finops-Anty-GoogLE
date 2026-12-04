@@ -724,6 +724,7 @@ export function App() {
           privacyHidden={privacyHidden}
           transactions={transactionsReadModel.transactions}
           recurrences={transactionsReadModel.recurrences}
+          summary={transactionsReadModel.summary}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>

@@ -47,6 +47,7 @@ interface TransactionsScreenProps {
   privacyHidden: boolean
   transactions: readonly TransactionRecord[]
   recurrences: readonly RecurrenceRecord[]
+  summary: { readonly selectedMonthIncomeCents: number; readonly selectedMonthExpenseCents: number; readonly allIncomeCents: number; readonly allExpenseCents: number }
   onPrevMonth: () => void
   onNextMonth: () => void
   onOpenQuickTx: (kind: QuickTxEntryKind) => void
@@ -109,6 +110,7 @@ export function TransactionsScreen({
   privacyHidden,
   transactions,
   recurrences,
+  summary,
   onPrevMonth,
   onNextMonth,
   onOpenQuickTx,
@@ -151,9 +153,8 @@ export function TransactionsScreen({
     filteredTransactions.length - visibleBatch.length,
   )
 
-  // Compact period summary (excluding transfers & invoice payments from income/expense sums)
-  const sumIncomeCents = filteredTransactions.reduce((acc, t) => acc + (t.kind === 'income' ? t.amountCents : 0), 0)
-  const sumExpenseCents = filteredTransactions.reduce((acc, t) => acc + (t.kind === 'expense' || t.kind === 'card' ? t.amountCents : 0), 0)
+  const sumIncomeCents = scopeAllPeriods || normalizedQuery.length > 0 ? summary.allIncomeCents : summary.selectedMonthIncomeCents
+  const sumExpenseCents = scopeAllPeriods || normalizedQuery.length > 0 ? summary.allExpenseCents : summary.selectedMonthExpenseCents
 
   // Group chronologically by day
   const groupedDays: { date: string; items: TransactionRecord[] }[] = []
