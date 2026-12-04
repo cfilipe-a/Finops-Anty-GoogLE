@@ -68,7 +68,7 @@ describe('FinanceSessionState', () => {
     const failed = applyFinanceOperation(state, {
       ok: false,
       errors: [{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'missing' }],
-    } as import('../../core/finance').LedgerOperationOutcome<void>)
+    } as import('../core/finance').LedgerOperationOutcome<void>)
     expect(failed.ok).toBe(false)
     expect(failed.state).toBe(state)
   })
