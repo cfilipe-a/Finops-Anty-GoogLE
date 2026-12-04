@@ -54,14 +54,20 @@ import {
   type IsoTimestamp,
 } from './core/finance'
 import type {
-  BudgetRecord,
   CategoryKey,
-  GoalRecord,
-  OrganizationalReserveRecord,
-  RecurrenceRecord,
   TransactionRecord,
   WorkspaceMode,
 } from './core/v01Types'
+import type {
+  CreateGoalInput,
+  CreateOrganizationalReserveInput,
+  CreateRecurrenceInput,
+  Goal,
+  MonthlyBudget,
+  OrganizationalReserve,
+  RecurrenceSeries,
+  SaveMonthlyBudgetInput,
+} from './core/finance'
 import { AccountsScreen } from './modules/accounts/AccountsScreen'
 import { AnalysisScreen } from './modules/analysis/AnalysisScreen'
 import { HomeScreen } from './modules/overview/HomeScreen'
@@ -152,11 +158,11 @@ export function App() {
   const [planningSheetKind, setPlanningSheetKind] =
     useState<PlanningItemKind>('goal')
   const [editingRecurrence, setEditingRecurrence] =
-    useState<RecurrenceRecord | null>(null)
-  const [editingGoal, setEditingGoal] = useState<GoalRecord | null>(null)
+    useState<RecurrenceSeries | null>(null)
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null)
   const [editingReserve, setEditingReserve] =
-    useState<OrganizationalReserveRecord | null>(null)
-  const [editingBudget, setEditingBudget] = useState<BudgetRecord | null>(null)
+    useState<OrganizationalReserve | null>(null)
+  const [editingBudget, setEditingBudget] = useState<MonthlyBudget | null>(null)
 
 
   const selectedMonth =
@@ -404,27 +410,15 @@ export function App() {
     setPlanningSheetOpen(true)
   }
 
-  const handleSaveRecurrence = (item: Omit<RecurrenceRecord, 'id'>, editingId?: string) => {
-    const startDate = `${item.startMonth}-${String(item.dayOfMonth).padStart(2,'0')}`
-    const transition = executePlanningCommandForSession(financeSession, editingId
-      ? {
-          type: 'update-recurrence',
-          input: {
-            recurrenceId: editingId, kind: item.kind, description: item.title,
-            amountCents: item.amountCents, frequency: 'monthly', startDate,
-            dayOfMonth: item.dayOfMonth, categoryId: item.category,
-            expectedAccountId: item.accountId ?? null,
-          },
-        }
-      : {
-          type: 'create-recurrence',
-          input: {
-            kind: item.kind, description: item.title, amountCents: item.amountCents,
-            frequency: 'monthly', startDate, dayOfMonth: item.dayOfMonth,
-            categoryId: item.category, expectedAccountId: item.accountId,
-          },
-        }, createOperationContext())
-    if (commitTransition(transition)) setToastMessage(`Recorrência "${item.title}" salva`)
+  const handleSaveRecurrence = (item: CreateRecurrenceInput, editingId?: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      editingId
+        ? { type: 'update-recurrence', input: { recurrenceId: editingId, ...item } }
+        : { type: 'create-recurrence', input: item },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Recorrência "${item.description}" salva`)
   }
 
   const handleToggleRecurrencePause = (recId: string) => {
@@ -439,30 +433,49 @@ export function App() {
     if (commitTransition(transition)) setToastMessage('Estado da recorrência atualizado')
   }
 
-  const handleSaveGoal = (item: Omit<GoalRecord, 'id'>, editingId?: string) => {
-    const transition = executePlanningCommandForSession(financeSession, editingId
-      ? { type: 'update-goal', input: { goalId: editingId, name: item.title, targetCents: item.targetCents, reservedCents: item.savedCents, deadlineMonth: item.deadline ?? null, linkedVaultAccountId: item.linkedVaultId ?? null, status: item.status } }
-      : { type: 'create-goal', input: { name: item.title, targetCents: item.targetCents, reservedCents: item.savedCents, deadlineMonth: item.deadline, linkedVaultAccountId: item.linkedVaultId } },
-      createOperationContext())
-    if (commitTransition(transition)) setToastMessage(`Meta "${item.title}" salva`)
+  const handleSaveGoal = (item: CreateGoalInput, editingId?: string) => {
+    const current = editingId
+      ? activeLedger.goals.find(goal => goal.id === editingId)
+      : undefined
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      editingId
+        ? {
+            type: 'update-goal',
+            input: {
+              goalId: editingId,
+              ...item,
+              status: item.reservedCents !== undefined && item.reservedCents >= item.targetCents
+                ? 'completed'
+                : current?.status === 'completed' ? 'active' : current?.status,
+            },
+          }
+        : { type: 'create-goal', input: item },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Meta "${item.name}" salva`)
   }
 
-  const handleSaveReserve = (item: Omit<OrganizationalReserveRecord, 'id'>, editingId?: string) => {
-    if (!item.accountId) {
-      setToastMessage('Selecione uma conta operacional para a reserva.')
-      return
-    }
-    const transition = executePlanningCommandForSession(financeSession, editingId
-      ? { type: 'update-reserve', input: { reserveId: editingId, name: item.title, amountCents: item.amountCents, accountId: item.accountId } }
-      : { type: 'create-reserve', input: { name: item.title, amountCents: item.amountCents, accountId: item.accountId } },
-      createOperationContext())
-    if (commitTransition(transition)) setToastMessage(`Reserva "${item.title}" salva`)
+  const handleSaveReserve = (item: CreateOrganizationalReserveInput, editingId?: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      editingId
+        ? { type: 'update-reserve', input: { reserveId: editingId, ...item } }
+        : { type: 'create-reserve', input: item },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Reserva "${item.name}" salva`)
   }
 
-  const handleSaveBudget = (item: Omit<BudgetRecord, 'id'>, editingId?: string) => {
-    const transition = executePlanningCommandForSession(financeSession, {
-      type: 'save-budget', input: { categoryId: item.category, month: item.month, limitCents: item.limitCents, budgetId: editingId },
-    }, createOperationContext())
+  const handleSaveBudget = (item: SaveMonthlyBudgetInput, editingId?: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      {
+        type: 'save-budget',
+        input: { ...item, budgetId: editingId ?? item.budgetId },
+      },
+      createOperationContext(),
+    )
     if (commitTransition(transition)) setToastMessage('Orçamento salvo')
   }
 
@@ -546,7 +559,7 @@ export function App() {
     } else if (commitment.sourceType === 'invoice') {
       setPayingInvoiceCardId(commitment.sourceId)
     } else {
-      const rec = activeWorkspace.recurrences.find(
+      const rec = activeLedger.recurrences.find(
         (r) => r.id === commitment.sourceId,
       )
       if (rec) {
@@ -567,7 +580,7 @@ export function App() {
       setPayingInvoiceCardId(commitment.sourceId)
       return
     }
-    const recurrence = activeWorkspace.recurrences.find(item => item.id === commitment.sourceId)
+    const recurrence = activeLedger.recurrences.find(item => item.id === commitment.sourceId)
     if (!recurrence) {
       setToastMessage('A edição desta frequência será migrada na etapa 1.7.5.')
       return
@@ -614,7 +627,7 @@ export function App() {
             initialKind={quickTxKind}
             editingTransaction={editingTx}
             defaultDate={defaultEventDate}
-            accounts={activeWorkspace.accounts}
+            accounts={activeLedger.accounts}
             cards={activeWorkspace.cards}
             onClose={() => {
               setActiveSheet(null)
@@ -701,7 +714,7 @@ export function App() {
             open={planningSheetOpen}
             initialKind={planningSheetKind}
             selectedMonth={selectedMonth}
-            accounts={activeWorkspace.accounts}
+            accounts={activeLedger.accounts}
             editingRecurrence={editingRecurrence}
             editingGoal={editingGoal}
             editingReserve={editingReserve}
@@ -784,10 +797,10 @@ export function App() {
           onSelectTransaction={(txId) => setDetailTxId(txId)}
           onOpenNewRecurrence={() => openNewPlanningItem('recurrence')}
           onEditRecurrence={(recId) => {
-            const legacyRecurrence = activeWorkspace.recurrences.find((item) => item.id === recId)
-            if (!legacyRecurrence) return
+            const nativeRecurrence = activeLedger.recurrences.find((item) => item.id === recId)
+            if (!nativeRecurrence) return
             resetPlanningEdit()
-            setEditingRecurrence(legacyRecurrence)
+            setEditingRecurrence(nativeRecurrence)
             setPlanningSheetKind('recurrence')
             setPlanningSheetOpen(true)
           }}
@@ -829,7 +842,7 @@ export function App() {
           readModel={planningReadModel}
           onOpenNewItem={openNewPlanningItem}
           onEditGoal={(goalId) => {
-            const goal = activeWorkspace.goals.find((item) => item.id === goalId)
+            const goal = activeLedger.goals.find((item) => item.id === goalId)
             if (!goal) return
             resetPlanningEdit()
             setEditingGoal(goal)
@@ -837,7 +850,7 @@ export function App() {
             setPlanningSheetOpen(true)
           }}
           onEditReserve={(reserveId) => {
-            const reserve = activeWorkspace.reserves.find((item) => item.id === reserveId)
+            const reserve = activeLedger.reserves.find((item) => item.id === reserveId)
             if (!reserve) return
             resetPlanningEdit()
             setEditingReserve(reserve)
@@ -845,7 +858,7 @@ export function App() {
             setPlanningSheetOpen(true)
           }}
           onEditBudget={(budgetId) => {
-            const budget = activeWorkspace.budgets.find((item) => item.id === budgetId)
+            const budget = activeLedger.budgets.find((item) => item.id === budgetId)
             if (!budget) return
             resetPlanningEdit()
             setEditingBudget(budget)
@@ -853,7 +866,7 @@ export function App() {
             setPlanningSheetOpen(true)
           }}
           onEditRecurrence={(recurrenceId) => {
-            const recurrence = activeWorkspace.recurrences.find((item) => item.id === recurrenceId)
+            const recurrence = activeLedger.recurrences.find((item) => item.id === recurrenceId)
             if (!recurrence) return
             resetPlanningEdit()
             setEditingRecurrence(recurrence)

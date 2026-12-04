@@ -7,15 +7,21 @@ import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import type {
-  AccountRecord,
-  BudgetRecord,
-  CategoryKey,
-  GoalRecord,
-  OrganizationalReserveRecord,
-  RecurrenceRecord,
-} from '../../core/v01Types'
-import { CATEGORY_LABELS, EXPENSE_CATEGORIES } from '../../core/v01Types'
+  Account,
+  CategoryId,
+  CreateGoalInput,
+  CreateOrganizationalReserveInput,
+  CreateRecurrenceInput,
+  Goal,
+  MonthlyBudget,
+  OrganizationalReserve,
+  RecurrenceSeries,
+  SaveMonthlyBudgetInput,
+} from '../../core/finance'
 import { formatBRL } from '../../utils/formatCurrency'
+
+const EXPENSE_CATEGORIES = ["housing","food","transport","health","subscriptions","leisure","other"] as const
+const CATEGORY_LABELS: Record<string, string> = {"housing":"Moradia","food":"Alimentação","transport":"Transporte","health":"Saúde","subscriptions":"Assinaturas","leisure":"Lazer","other":"Outros"}
 
 export type PlanningItemKind = 'recurrence' | 'goal' | 'reserve' | 'budget'
 
@@ -23,22 +29,22 @@ interface PlanningFormSheetProps {
   open: boolean
   initialKind: PlanningItemKind
   selectedMonth: string
-  accounts: readonly AccountRecord[]
-  editingRecurrence?: RecurrenceRecord | null
-  editingGoal?: GoalRecord | null
-  editingReserve?: OrganizationalReserveRecord | null
-  editingBudget?: BudgetRecord | null
+  accounts: readonly Account[]
+  editingRecurrence?: RecurrenceSeries | null
+  editingGoal?: Goal | null
+  editingReserve?: OrganizationalReserve | null
+  editingBudget?: MonthlyBudget | null
   onClose: () => void
   onSaveRecurrence: (
-    item: Omit<RecurrenceRecord, 'id'>,
+    item: CreateRecurrenceInput,
     editingId?: string,
   ) => void
-  onSaveGoal: (item: Omit<GoalRecord, 'id'>, editingId?: string) => void
+  onSaveGoal: (item: CreateGoalInput, editingId?: string) => void
   onSaveReserve: (
-    item: Omit<OrganizationalReserveRecord, 'id'>,
+    item: CreateOrganizationalReserveInput,
     editingId?: string,
   ) => void
-  onSaveBudget: (item: Omit<BudgetRecord, 'id'>, editingId?: string) => void
+  onSaveBudget: (item: SaveMonthlyBudgetInput, editingId?: string) => void
   onDeleteItem: (kind: PlanningItemKind, id: string) => void
 }
 
@@ -78,9 +84,9 @@ export function PlanningFormSheet({
   const [kind, setKind] = useState<PlanningItemKind>(resolvedKind)
   const [title, setTitle] = useState(
     () =>
-      editingRecurrence?.title ??
-      editingGoal?.title ??
-      editingReserve?.title ??
+      editingRecurrence?.description ??
+      editingGoal?.name ??
+      editingReserve?.name ??
       '',
   )
   const [amountCents, setAmountCents] = useState<number>(() => {
@@ -91,43 +97,37 @@ export function PlanningFormSheet({
     return 0
   })
   const [savedCents, setSavedCents] = useState<number>(() =>
-    editingGoal ? editingGoal.savedCents : 0,
+    editingGoal ? editingGoal.reservedCents : 0,
   )
   const [recKind, setRecKind] = useState<'expense' | 'income'>(
     () => editingRecurrence?.kind ?? 'expense',
   )
   const [dayOfMonth, setDayOfMonth] = useState(() =>
-    String(editingRecurrence?.dayOfMonth ?? 10),
+    String(editingRecurrence?.dayOfMonth ?? Number(editingRecurrence?.startDate.slice(8, 10) ?? 10)),
   )
-  const [category, setCategory] = useState<
-    Exclude<CategoryKey, 'work' | 'transfer' | 'invoice_payment'>
-  >(() => {
-    if (editingBudget) return editingBudget.category
-    if (
-      editingRecurrence &&
-      editingRecurrence.category !== 'work' &&
-      editingRecurrence.category !== 'transfer' &&
-      editingRecurrence.category !== 'invoice_payment'
-    ) {
-      return editingRecurrence.category
-    }
-    return 'housing'
-  })
+  const [category, setCategory] = useState<CategoryId>(() =>
+    editingBudget?.categoryId ?? editingRecurrence?.categoryId ?? 'housing',
+  )
   const [accountId, setAccountId] = useState(
     () =>
-      editingRecurrence?.accountId ??
+      editingRecurrence?.expectedAccountId ??
       editingReserve?.accountId ??
-      accounts.find((a) => a.group === 'checking')?.id ??
+      accounts.find((a) => a.group === 'operational' && a.status === 'active')?.id ??
       '',
   )
   const [deadline, setDeadline] = useState(
-    () => editingGoal?.deadline ?? '2027-06',
+    () => editingGoal?.deadlineMonth ?? '2027-06',
   )
   const [error, setError] = useState('')
 
   const checkingAccounts = accounts.filter(
-    (a) => !a.archived && a.group === 'checking',
+    (a) => a.status === 'active' && a.group === 'operational',
   )
+  const recurrenceDay = Math.max(1, Math.min(31, Number(dayOfMonth) || 10))
+  const [selectedYear, selectedMonthNumber] = selectedMonth.split('-').map(Number)
+  const lastDayOfSelectedMonth = new Date(
+    Date.UTC(selectedYear, selectedMonthNumber, 0),
+  ).getUTCDate()
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -144,48 +144,54 @@ export function PlanningFormSheet({
     if (kind === 'recurrence') {
       onSaveRecurrence(
         {
-          title: title.trim(),
+          description: title.trim(),
           kind: recKind,
           amountCents,
-          dayOfMonth: Math.max(1, Math.min(31, Number(dayOfMonth) || 10)),
-          category: recKind === 'income' ? 'work' : category,
-          accountId: accountId || undefined,
-          frequency: 'monthly',
-          startMonth: editingRecurrence?.startMonth ?? selectedMonth,
-          paused: editingRecurrence?.paused ?? false,
+          dayOfMonth: recurrenceDay,
+          categoryId: recKind === 'income' ? 'work' : category,
+          expectedAccountId: accountId || undefined,
+          frequency: editingRecurrence?.frequency ?? 'monthly',
+          startDate: editingRecurrence?.startDate ??
+            `${selectedMonth}-${String(Math.min(recurrenceDay, lastDayOfSelectedMonth)).padStart(2, '0')}`,
+          endDate: editingRecurrence?.endDate,
+          notes: editingRecurrence?.notes,
         },
         editingRecurrence?.id,
       )
     } else if (kind === 'goal') {
       onSaveGoal(
         {
-          title: title.trim(),
+          name: title.trim(),
           targetCents: amountCents,
-          savedCents: Math.min(amountCents, savedCents),
-          deadline: deadline || undefined,
-          linkedVaultId: editingGoal?.linkedVaultId,
-          status:
-            savedCents >= amountCents
-              ? 'completed'
-              : (editingGoal?.status ?? 'active'),
+          reservedCents: Math.min(amountCents, savedCents),
+          deadlineMonth: deadline || undefined,
+          linkedVaultAccountId: editingGoal?.linkedVaultAccountId,
+          locationLabel: editingGoal?.locationLabel,
+          notes: editingGoal?.notes,
         },
         editingGoal?.id,
       )
     } else if (kind === 'reserve') {
+      if (!accountId) {
+        setError('Selecione uma conta operacional para a reserva.')
+        return
+      }
       onSaveReserve(
         {
-          title: title.trim(),
+          name: title.trim(),
           amountCents,
-          accountId: accountId || undefined,
+          accountId,
+          notes: editingReserve?.notes,
         },
         editingReserve?.id,
       )
     } else {
       onSaveBudget(
         {
-          category,
+          categoryId: category,
           limitCents: amountCents,
           month: editingBudget?.month ?? selectedMonth,
+          budgetId: editingBudget?.id,
         },
         editingBudget?.id,
       )
@@ -293,12 +299,7 @@ export function PlanningFormSheet({
             label="Categoria"
             value={category}
             onChange={(event) =>
-              setCategory(
-                event.target.value as Exclude<
-                  CategoryKey,
-                  'work' | 'transfer' | 'invoice_payment'
-                >,
-              )
+              setCategory(event.target.value)
             }
             options={EXPENSE_CATEGORIES.map((c) => ({
               value: c,
