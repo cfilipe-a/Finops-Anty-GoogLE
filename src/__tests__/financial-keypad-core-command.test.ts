@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyLedgerState } from '../../core/finance'
+import { createEmptyLedgerState } from '../core/finance'
 import type { FinancialKeypadCommandInput } from '../commands/financialKeypadCommands'
 import {
   addFinancialSettlement,
@@ -14,8 +14,8 @@ import {
 function context() {
   let id = 0
   return {
-    nowIso: '2026-12-03T12:00:00.000Z' as import('../../core/finance').IsoTimestamp,
-    referenceToday: '2026-12-03' as import('../../core/finance').CalendarDate,
+    nowIso: '2026-12-03T12:00:00.000Z' as import('../core/finance').IsoTimestamp,
+    referenceToday: '2026-12-03' as import('../core/finance').CalendarDate,
     generateId: (prefix: string) => `${prefix}-${++id}`,
   }
 }
@@ -86,7 +86,7 @@ describe('Financial Core keypad commands', () => {
         createdAt: '2026-12-01T12:00:00.000Z',
         updatedAt: '2026-12-01T12:00:00.000Z',
       }],
-    } as import('../../core/finance').FinanceLedgerState
+    } as import('../core/finance').FinanceLedgerState
 
     const result = executeFinancialKeypadCommand(
       seeded,
@@ -110,7 +110,7 @@ describe('Financial Core keypad commands', () => {
 
   it('commits a quick-entry command only to the selected user session', () => {
     const initial = createFinanceSessionState({
-      createdAt: '2026-12-03T12:00:00.000Z' as import('../../core/finance').IsoTimestamp,
+      createdAt: '2026-12-03T12:00:00.000Z' as import('../core/finance').IsoTimestamp,
     })
     const userSession = selectFinanceWorkspaceMode(initial, 'user')
     const result = executeFinancialKeypadCommandForSession(
@@ -158,7 +158,7 @@ describe('Financial Core keypad commands', () => {
         createdAt: '2026-12-01T12:00:00.000Z',
         updatedAt: '2026-12-01T12:00:00.000Z',
       }],
-    } as import('../../core/finance').FinanceLedgerState
+    } as import('../core/finance').FinanceLedgerState
 
     const result = addFinancialSettlement(
       seeded,
