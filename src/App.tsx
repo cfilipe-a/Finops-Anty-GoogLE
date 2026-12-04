@@ -5,6 +5,7 @@ import type {
   ResolvedTheme,
   ThemeMode,
   ViewportMode,
+  WorkspaceMode,
 } from './app/navigation'
 import type { AccountEntityKind } from './app/sheets/AccountFormSheet'
 import { AccountFormSheet, PayInvoiceSheet } from './app/sheets/AccountFormSheet'
@@ -76,7 +77,6 @@ function readSystemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-type WorkspaceMode = 'demo' | 'user'
 
 export function App() {
   const nextIdCounterRef = useRef(1)

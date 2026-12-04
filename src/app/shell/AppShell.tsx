@@ -13,13 +13,13 @@ import {
 import type { ReactNode } from 'react'
 import { useRef } from 'react'
 import { BrandMark } from '../../components/ui/BrandMark'
-import type { WorkspaceMode } from '../../core/v01Types'
 import type {
   ActiveSheetId,
   AreaId,
   ResolvedTheme,
   ThemeMode,
   ViewportMode,
+  WorkspaceMode,
 } from '../navigation'
 import { NAV_AREAS } from '../navigation'
 import { DesktopSidebar } from './DesktopSidebar'

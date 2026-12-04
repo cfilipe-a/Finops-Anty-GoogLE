@@ -16,6 +16,9 @@ export type AreaId =
 
 export type ThemeMode = 'light' | 'dark' | 'auto'
 
+/** UI session selector; deliberately independent from the legacy finance core. */
+export type WorkspaceMode = 'demo' | 'user'
+
 export type ResolvedTheme = 'light' | 'dark'
 
 export type ViewportMode = 'phone' | 'desktop'
