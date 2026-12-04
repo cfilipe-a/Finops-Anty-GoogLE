@@ -34,7 +34,7 @@ const labelStatus = (status: string, kind: string, settled: number) => {
   if (status === 'cancelled') return 'Cancelada'
   return kind === 'income' ? 'Prevista' : 'Pendente'
 }
-export function buildTransactionsReadModel(ledger: FinanceLedgerState, referenceDate: string) {
+export function buildTransactionsReadModel(ledger: FinanceLedgerState, referenceDate: string, selectedMonth: string) {
   const accounts = new Map(ledger.accounts.map(item => [item.id, item.name]))
   const cards = new Map(ledger.cards.map(item => [item.id, item.name]))
   const items: TransactionListItem[] = []
@@ -74,8 +74,8 @@ export function buildTransactionsReadModel(ledger: FinanceLedgerState, reference
   }
   items.sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
   const summary = {
-    selectedMonthIncomeCents: items.filter(item => item.kind === 'income' && item.date.slice(0, 7) === referenceDate.slice(0, 7)).reduce((total, item) => total + item.amountCents, 0),
-    selectedMonthExpenseCents: items.filter(item => (item.kind === 'expense' || item.kind === 'card') && item.date.slice(0, 7) === referenceDate.slice(0, 7)).reduce((total, item) => total + item.amountCents, 0),
+    selectedMonthIncomeCents: items.filter(item => item.kind === 'income' && item.date.slice(0, 7) === selectedMonth).reduce((total, item) => total + item.amountCents, 0),
+    selectedMonthExpenseCents: items.filter(item => (item.kind === 'expense' || item.kind === 'card') && item.date.slice(0, 7) === selectedMonth).reduce((total, item) => total + item.amountCents, 0),
     allIncomeCents: items.filter(item => item.kind === 'income').reduce((total, item) => total + item.amountCents, 0),
     allExpenseCents: items.filter(item => item.kind === 'expense' || item.kind === 'card').reduce((total, item) => total + item.amountCents, 0),
   }

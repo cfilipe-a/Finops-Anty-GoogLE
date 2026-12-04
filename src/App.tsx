@@ -220,7 +220,7 @@ export function App() {
     [activeLedger, selectedMonth],
   )
   const transactionsReadModel = useMemo(
-    () => buildTransactionsReadModel(activeLedger, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    () => buildTransactionsReadModel(activeLedger, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday, selectedMonth),
     [activeLedger],
   )
   const projection3m = dashboard.projection3m
