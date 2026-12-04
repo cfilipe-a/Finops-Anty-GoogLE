@@ -6,6 +6,7 @@ import {
   moveCardPurchaseToInvoiceMonth, registerCardPurchaseRefund, recordInvoiceReconciliation, setInvoiceCycleStatus,
 } from '../../core/finance'
 import type { CalendarDate, IsoTimestamp, OperationContext } from '../../core/finance'
+import { buildAccountsReadModel } from '../../application/queries/buildAccountsReadModel'
 function context(): OperationContext {
   let id = 0
   return { nowIso: '2026-12-03T12:00:00.000Z' as IsoTimestamp, referenceToday: '2026-12-03' as CalendarDate, actorId: 'test-user', generateId: (prefix) => prefix + '-' + (++id) }
@@ -117,5 +118,53 @@ describe('Finance Core — dívida consolidada de cartão', () => {
     const summary = value(calculateCardDebtSummary(nextPurchase.nextState, card.result.id, '2026-12-20'))
     expect(summary.value.totalDebtCents).toBe(3000)
     expect(summary.value.availableLimitCents).toBe(7000)
+  })
+})
+
+
+describe('AccountsReadModel — dívida e limite dos cartões', () => {
+  it('expõe a dívida consolidada do Core e preserva utilização acima de 100%', () => {
+    const ctx = context()
+    const card = value(createCreditCard(createEmptyLedgerState(), {
+      name: 'Cartão acima do limite', last4: '2468', closingDay: 10, dueDay: 20, limitCents: 10000,
+    }, ctx))
+    const purchase = value(createCardPurchase(card.nextState, {
+      cardId: card.result.id, description: 'Compra acima do limite',
+      totalAmountCents: 12500, purchaseDate: '2026-12-05',
+    }, ctx))
+
+    const readModel = buildAccountsReadModel(purchase.nextState, '2026-12', '2026-12-06')
+    expect(readModel.cards).toHaveLength(1)
+    expect(readModel.cards[0]).toMatchObject({
+      totalDebtCents: 12500,
+      availableLimitCents: -2500,
+      utilizationPct: 125,
+      currentInvoice: {
+        totalCents: 12500,
+        paidCents: 0,
+        remainingCents: 12500,
+      },
+    })
+  })
+
+  it('mantém a dívida total independente do mês selecionado e a fatura do mês contextual', () => {
+    const ctx = context()
+    const card = value(createCreditCard(createEmptyLedgerState(), {
+      name: 'Cartão', last4: '1357', closingDay: 10, dueDay: 20, limitCents: 30000,
+    }, ctx))
+    const dec = value(createCardPurchase(card.nextState, {
+      cardId: card.result.id, description: 'Ciclo dezembro',
+      totalAmountCents: 10000, purchaseDate: '2026-12-05',
+    }, ctx))
+    const jan = value(createCardPurchase(dec.nextState, {
+      cardId: card.result.id, description: 'Ciclo janeiro',
+      totalAmountCents: 5000, purchaseDate: '2026-12-15',
+    }, ctx))
+
+    const readModel = buildAccountsReadModel(jan.nextState, '2026-12', '2026-12-16')
+    expect(readModel.cards[0]?.totalDebtCents).toBe(15000)
+    expect(readModel.cards[0]?.currentInvoice.totalCents).toBe(10000)
+    expect(readModel.cards[0]?.availableLimitCents).toBe(15000)
+    expect(readModel.cards[0]?.utilizationPct).toBe(50)
   })
 })
