@@ -156,7 +156,7 @@ describe('Financial Core keypad commands', () => {
         createdAt: '2026-12-01T12:00:00.000Z',
         updatedAt: '2026-12-01T12:00:00.000Z',
       }],
-    } as import('../core/finance').FinanceLedgerState
+    } as unknown as import('../core/finance').FinanceLedgerState
 
     const result = addFinancialSettlement(
       seeded,
