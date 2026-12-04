@@ -10,7 +10,6 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
-import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 import type { PlanningItemKind } from '../../app/sheets/PlanningFormSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
