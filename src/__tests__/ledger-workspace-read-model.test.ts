@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyLedgerState } from '../core/finance'
+import type { FinanceLedgerState } from '../core/finance'
 import { projectBenefitActivity } from '../application/queries/projectBenefitActivity'
 
 describe('projectBenefitActivity', () => {
@@ -17,7 +18,7 @@ describe('projectBenefitActivity', () => {
         createdAt: '2026-12-02T12:00:00.000Z',
         updatedAt: '2026-12-02T12:00:00.000Z',
       }],
-    }
+    } as unknown as FinanceLedgerState
     expect(projectBenefitActivity(ledger, 'benefit-1')).toMatchObject([{
       id: 'benefit-credit-1',
       benefitAccountId: 'benefit-1',
