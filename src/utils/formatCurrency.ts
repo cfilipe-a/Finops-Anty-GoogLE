@@ -1,4 +1,5 @@
-import { DEMO_REFERENCE_TODAY } from '../core/v01DemoDataset'
+
+export const DEFAULT_SELECTED_MONTH = '2026-12'
 
 export const CALENDAR_PERIODS = [
   { id: '2026-10', shortLabel: 'Out 2026', fullLabel: 'Outubro 2026' },
@@ -135,11 +136,11 @@ export function formatShortDatePtBR(dateStr: string): string {
   const monthIdx = Math.max(0, Math.min(11, Number(parts[1]) - 1))
   const label = `${day} ${SHORT_MONTHS[monthIdx]}`
 
-  if (dateStr === DEMO_REFERENCE_TODAY) {
-    return `Hoje · ${label}`
-  }
-  if (dateStr === '2026-12-01') {
-    return `Ontem · ${label}`
-  }
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  if (dateStr === todayKey) return `Hoje · ${label}`
+  today.setDate(today.getDate() - 1)
+  const yesterdayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  if (dateStr === yesterdayKey) return `Ontem · ${label}`
   return label
 }

@@ -1,4 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
+
+export type { WorkspaceMode } from '../application/session/sessionTypes'
 import {
   ArrowLeftRight,
   CalendarRange,
@@ -15,9 +17,6 @@ export type AreaId =
   | 'analysis'
 
 export type ThemeMode = 'light' | 'dark' | 'auto'
-
-/** UI session selector; deliberately independent from the legacy finance core. */
-export type WorkspaceMode = 'demo' | 'user'
 
 export type ResolvedTheme = 'light' | 'dark'
 

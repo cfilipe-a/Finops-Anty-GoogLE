@@ -20,7 +20,6 @@ import { PlanningFormSheet } from './app/sheets/PlanningFormSheet'
 import { TransactionDetailSheet } from './app/sheets/TransactionDetailSheet'
 import { AppShell } from './app/shell/AppShell'
 import { GlobalSheets } from './app/shell/GlobalSheets'
-import { DEFAULT_SELECTED_MONTH } from './core/v01DemoDataset'
 import type { Account, CreditCard } from './core/finance'
 import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
@@ -50,7 +49,6 @@ import {
   addExpensePayment,
   type CreateAccountInput,
   type CreateCreditCardInput,
-  type IsoTimestamp,
 } from './core/finance'
 import { buildTransactionDetailReadModel } from './application/queries/buildTransactionDetailReadModel'
 import type {
@@ -88,10 +86,7 @@ export function App() {
 
   // Single in-memory source of truth: demo and user ledgers remain isolated.
   const [financeSession, setFinanceSession] = useState(() =>
-    createFinanceSessionState({
-      createdAt: new Date().toISOString() as IsoTimestamp,
-      demoWorkspace: undefined,
-    }),
+    createFinanceSessionState(),
   )
   const workspaceMode = financeSession.mode
   const activeLedger = getActiveFinanceLedger(financeSession)
@@ -260,9 +255,7 @@ export function App() {
   }
 
   const handleResetSession = () => {
-    setFinanceSession(current => resetFinanceWorkspace(current, {
-      createdAt: new Date().toISOString() as never,
-    }))
+    setFinanceSession(current => resetFinanceWorkspace(current))
     setDetailTxId(null)
     setPayingInvoiceCardId(null)
     setToastMessage(workspaceMode === 'demo'

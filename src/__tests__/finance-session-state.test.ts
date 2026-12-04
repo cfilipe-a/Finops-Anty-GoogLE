@@ -8,13 +8,9 @@ import {
   selectFinanceWorkspaceMode,
 } from '../session/financeSessionState'
 
-const INIT = {
-  createdAt: '2026-12-02T12:00:00.000Z' as import('../../core/finance').IsoTimestamp,
-}
-
 describe('FinanceSessionState', () => {
   it('initializes an isolated demo ledger and a genuinely empty user ledger', () => {
-    const state = createFinanceSessionState(INIT)
+    const state = createFinanceSessionState()
     expect(state.mode).toBe('demo')
     expect(state.demoLedger.accounts.length).toBeGreaterThan(0)
     expect(validateLedgerIntegrity(state.demoLedger)).toMatchObject({ ok: true })
@@ -59,10 +55,10 @@ describe('FinanceSessionState', () => {
   it('resets only the active workspace', () => {
     const initial = createFinanceSessionState(INIT)
     const userMode = selectFinanceWorkspaceMode(initial, 'user')
-    const resetUser = resetFinanceWorkspace(userMode, INIT)
+    const resetUser = resetFinanceWorkspace(userMode)
     expect(resetUser.userLedger.accounts).toHaveLength(0)
     expect(resetUser.demoLedger).toBe(initial.demoLedger)
-    const resetDemo = resetFinanceWorkspace(initial, INIT)
+    const resetDemo = resetFinanceWorkspace(initial)
     expect(resetDemo.userLedger).toBe(initial.userLedger)
     expect(resetDemo.demoLedger).not.toBe(initial.demoLedger)
   })

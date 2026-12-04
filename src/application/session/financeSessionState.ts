@@ -1,13 +1,7 @@
-import type { WorkspaceMode, WorkspaceState } from '../../core/v01Types'
-import { createDemoWorkspaceState } from '../../core/v01DemoDataset'
-import {
-  createEmptyLedgerState,
-  type FinanceLedgerState,
-  type IsoTimestamp,
-  type DomainError,
-  type LedgerOperationOutcome,
-} from '../../core/finance'
-import { convertDemoWorkspaceToLedger } from '../adapters/demoWorkspaceToLedger'
+import type { DomainError, FinanceLedgerState, LedgerOperationOutcome } from '../../core/finance'
+import { createEmptyLedgerState } from '../../core/finance'
+import { createDemoFinanceLedger } from '../fixtures/demoFinanceLedger'
+import type { WorkspaceMode } from './sessionTypes'
 
 export interface FinanceSessionState {
   readonly mode: WorkspaceMode
@@ -15,35 +9,15 @@ export interface FinanceSessionState {
   readonly userLedger: FinanceLedgerState
 }
 
-export interface FinanceSessionInitialization {
-  readonly createdAt: IsoTimestamp
-  readonly demoWorkspace?: WorkspaceState
-}
-
 export type FinanceSessionTransition<TResult = void> =
   | { readonly ok: true; readonly state: FinanceSessionState; readonly result: TResult }
   | { readonly ok: false; readonly state: FinanceSessionState; readonly errors: readonly DomainError[] }
 
-/**
- * Creates both isolated in-memory ledgers. Demo data is converted once at session
- * initialization; the user's workspace always starts as a genuinely empty ledger.
- */
-export function createFinanceSessionState(
-  options: FinanceSessionInitialization,
-): FinanceSessionState {
-  const conversion = convertDemoWorkspaceToLedger(
-    options.demoWorkspace ?? createDemoWorkspaceState(),
-    { createdAt: options.createdAt },
-  )
-  if (!conversion.ok) {
-    throw new Error(
-      `Demo fixture could not be converted to FinanceLedgerState: ${conversion.errors.map(item => item.message).join('; ')}`,
-    )
-  }
-
+/** Creates isolated native ledgers; both remain exclusively in memory. */
+export function createFinanceSessionState(): FinanceSessionState {
   return {
     mode: 'demo',
-    demoLedger: conversion.value.ledger,
+    demoLedger: createDemoFinanceLedger(),
     userLedger: createEmptyLedgerState(),
   }
 }
@@ -58,43 +32,25 @@ export function selectFinanceWorkspaceMode(
 /** Resets only the selected workspace; the other workspace remains untouched. */
 export function resetFinanceWorkspace(
   state: FinanceSessionState,
-  options: FinanceSessionInitialization,
 ): FinanceSessionState {
   if (state.mode === 'demo') {
-    const conversion = convertDemoWorkspaceToLedger(
-      options.demoWorkspace ?? createDemoWorkspaceState(),
-      { createdAt: options.createdAt },
-    )
-    if (!conversion.ok) {
-      throw new Error(
-        `Demo fixture could not be reset: ${conversion.errors.map(item => item.message).join('; ')}`,
-      )
-    }
-    return { ...state, demoLedger: conversion.value.ledger }
+    return { ...state, demoLedger: createDemoFinanceLedger() }
   }
-
   return { ...state, userLedger: createEmptyLedgerState() }
 }
 
-/**
- * Applies a Financial Core operation atomically to the active workspace.
- * A failed operation returns the original session state unchanged.
- */
+/** Applies a Finance Core operation atomically to the active workspace. */
 export function applyFinanceOperation<TResult>(
   state: FinanceSessionState,
   operation: LedgerOperationOutcome<TResult>,
 ): FinanceSessionTransition<TResult> {
-  if (!operation.ok) {
-    return { ok: false, state, errors: operation.errors }
-  }
-
+  if (!operation.ok) return { ok: false, state, errors: operation.errors }
   return {
     ok: true,
     result: operation.result,
-    state:
-      state.mode === 'demo'
-        ? { ...state, demoLedger: operation.nextState }
-        : { ...state, userLedger: operation.nextState },
+    state: state.mode === 'demo'
+      ? { ...state, demoLedger: operation.nextState }
+      : { ...state, userLedger: operation.nextState },
   }
 }
 
@@ -103,4 +59,3 @@ export function getActiveFinanceLedger(
 ): FinanceLedgerState {
   return state.mode === 'demo' ? state.demoLedger : state.userLedger
 }
-
