@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 
 export type { WorkspaceMode } from '../application/session/sessionTypes'
+
 import {
   ArrowLeftRight,
   CalendarRange,

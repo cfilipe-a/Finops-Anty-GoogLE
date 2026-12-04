@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyLedgerState } from '../../core/finance'
-import { projectBenefitActivity } from '../queries/projectBenefitActivity'
+import { createEmptyLedgerState } from '../core/finance'
+import { projectBenefitActivity } from '../application/queries/projectBenefitActivity'
 
 describe('projectBenefitActivity', () => {
   it('keeps benefit credits out of ordinary income while exposing benefit activity', () => {

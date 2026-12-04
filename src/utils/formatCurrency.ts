@@ -1,4 +1,3 @@
-
 export const DEFAULT_SELECTED_MONTH = '2026-12'
 
 export const CALENDAR_PERIODS = [

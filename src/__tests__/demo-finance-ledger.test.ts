@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { validateLedgerIntegrity } from '../../core/finance'
-import { createDemoFinanceLedger } from '../fixtures/demoFinanceLedger'
+import { validateLedgerIntegrity } from '../core/finance'
+import { createDemoFinanceLedger } from '../application/fixtures/demoFinanceLedger'
 
 describe('native Finance Core demo fixture', () => {
   it('creates a valid ledger using only native Finance Core models', () => {

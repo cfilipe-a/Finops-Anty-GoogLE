@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { validateLedgerIntegrity } from '../../core/finance'
+import { validateLedgerIntegrity } from '../core/finance'
 import {
   applyFinanceOperation,
   createFinanceSessionState,
   getActiveFinanceLedger,
   resetFinanceWorkspace,
   selectFinanceWorkspaceMode,
-} from '../session/financeSessionState'
+} from '../application/session/financeSessionState'
 
 describe('FinanceSessionState', () => {
   it('initializes an isolated demo ledger and a genuinely empty user ledger', () => {
@@ -43,7 +43,7 @@ describe('FinanceSessionState', () => {
   })
 
   it('switches workspace without copying or mixing financial records', () => {
-    const demo = createFinanceSessionState(INIT)
+    const demo = createFinanceSessionState()
     const user = selectFinanceWorkspaceMode(demo, 'user')
     expect(getActiveFinanceLedger(user)).toBe(user.userLedger)
     expect(user.userLedger.accounts).toHaveLength(0)
@@ -53,7 +53,7 @@ describe('FinanceSessionState', () => {
   })
 
   it('resets only the active workspace', () => {
-    const initial = createFinanceSessionState(INIT)
+    const initial = createFinanceSessionState()
     const userMode = selectFinanceWorkspaceMode(initial, 'user')
     const resetUser = resetFinanceWorkspace(userMode)
     expect(resetUser.userLedger.accounts).toHaveLength(0)
@@ -64,7 +64,7 @@ describe('FinanceSessionState', () => {
   })
 
   it('returns the original session state unchanged when a Core operation fails', () => {
-    const state = createFinanceSessionState(INIT)
+    const state = createFinanceSessionState()
     const failed = applyFinanceOperation(state, {
       ok: false,
       errors: [{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'missing' }],
@@ -74,7 +74,7 @@ describe('FinanceSessionState', () => {
   })
 
   it('commits a successful operation only to the active ledger', () => {
-    const state = createFinanceSessionState(INIT)
+    const state = createFinanceSessionState()
     const nextLedger = { ...state.demoLedger, historyEvents: [] }
     const result = applyFinanceOperation(state, {
       ok: true,
