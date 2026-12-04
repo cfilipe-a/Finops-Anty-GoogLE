@@ -28,7 +28,11 @@ export interface CardListItem {
     readonly paidCents: number
     readonly totalCents: number
   }
+  /** Consolidated outstanding debt across all invoice cycles, not just selectedMonth. */
+  readonly totalDebtCents: number
+  /** Credit limit minus consolidated debt; negative values indicate over-limit debt. */
   readonly availableLimitCents: number
+  /** Actual percentage from Finance Core; may exceed 100. */
   readonly utilizationPct: number
 }
 
@@ -77,10 +81,13 @@ export function buildAccountsReadModel(
         dueDay: Number(current.dueDate.slice(8, 10)),
         limitCents: card.limitCents,
         currentInvoice: {
+          // Presentation policy: don't show a negative amount as a payable current invoice.
+          // The underlying Core summary retains negative remainingCents for overpayment credit.
           remainingCents: Math.max(0, current.remainingCents),
           paidCents: current.paidCents,
           totalCents: current.totalCents,
         },
+        totalDebtCents: debt.totalDebtCents,
         availableLimitCents: debt.availableLimitCents,
         utilizationPct: debt.utilizationPct,
       }
