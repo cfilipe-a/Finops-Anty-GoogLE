@@ -21,20 +21,23 @@ import { useState } from 'react'
 import type { QuickTxEntryKind } from '../../app/sheets/FinancialKeypadSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import {
-  formatMonthFull,
-  getMonthFromDate,
-  getTransactionSettledCents,
-  getTransactionSettlementStatus,
-} from '../../core/v01FinanceEngine'
-import type {
-  AccountRecord,
-  CategoryKey,
-  CreditCardRecord,
-  RecurrenceRecord,
-  TransactionRecord,
-} from '../../core/v01Types'
-import { CATEGORY_LABELS } from '../../core/v01Types'
+import type { TransactionListItem, RecurrenceListItem } from '../../application/queries/buildTransactionsReadModel'
+
+type CategoryKey = string
+type TransactionRecord = TransactionListItem
+type RecurrenceRecord = RecurrenceListItem
+
+const CATEGORY_LABELS: Record<string, string> = {
+  housing: 'Moradia', food: 'Alimentação', transport: 'Transporte',
+  health: 'Saúde', subscriptions: 'Assinaturas', leisure: 'Lazer',
+  work: 'Trabalho', transfer: 'Transferência', invoice_payment: 'Pagamento de fatura',
+  other: 'Outros',
+}
+const formatMonthFull = (month: string) => {
+  const [year, m] = month.split('-').map(Number)
+  return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, m - 1, 1)))
+}
+const getMonthFromDate = (date: string) => date.slice(0, 7)
 import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 
 interface TransactionsScreenProps {
@@ -43,15 +46,13 @@ interface TransactionsScreenProps {
   canGoNextMonth: boolean
   privacyHidden: boolean
   transactions: readonly TransactionRecord[]
-  accounts: readonly AccountRecord[]
-  cards: readonly CreditCardRecord[]
   recurrences: readonly RecurrenceRecord[]
   onPrevMonth: () => void
   onNextMonth: () => void
   onOpenQuickTx: (kind: QuickTxEntryKind) => void
-  onSelectTransaction: (tx: TransactionRecord) => void
+  onSelectTransaction: (txId: string) => void
   onOpenNewRecurrence: () => void
-  onEditRecurrence: (rec: RecurrenceRecord) => void
+  onEditRecurrence: (recId: string) => void
   onToggleRecurrencePause: (recId: string) => void
 }
 
@@ -107,8 +108,6 @@ export function TransactionsScreen({
   canGoNextMonth,
   privacyHidden,
   transactions,
-  accounts,
-  cards,
   recurrences,
   onPrevMonth,
   onNextMonth,
@@ -138,7 +137,7 @@ export function TransactionsScreen({
           const matchesKind = filter === 'all' ? true : tx.kind === filter
           const matchesQuery = normalizedQuery
             ? tx.title.toLowerCase().includes(normalizedQuery) ||
-              CATEGORY_LABELS[tx.category]
+              (CATEGORY_LABELS[tx.category] ?? tx.category)
                 .toLowerCase()
                 .includes(normalizedQuery)
             : true
@@ -153,12 +152,8 @@ export function TransactionsScreen({
   )
 
   // Compact period summary (excluding transfers & invoice payments from income/expense sums)
-  const sumIncomeCents = filteredTransactions
-    .filter((t) => t.kind === 'income')
-    .reduce((acc, t) => acc + t.amountCents, 0)
-  const sumExpenseCents = filteredTransactions
-    .filter((t) => t.kind === 'expense' || t.kind === 'card')
-    .reduce((acc, t) => acc + t.amountCents, 0)
+  const sumIncomeCents = filteredTransactions.reduce((acc, t) => acc + (t.kind === 'income' ? t.amountCents : 0), 0)
+  const sumExpenseCents = filteredTransactions.reduce((acc, t) => acc + (t.kind === 'expense' || t.kind === 'card' ? t.amountCents : 0), 0)
 
   // Group chronologically by day
   const groupedDays: { date: string; items: TransactionRecord[] }[] = []
@@ -171,21 +166,7 @@ export function TransactionsScreen({
     }
   }
 
-  const describeOrigin = (tx: TransactionRecord): string => {
-    if (tx.kind === 'card' || tx.kind === 'invoice_payment') {
-      const card = cards.find((c) => c.id === tx.cardId)
-      const label = card ? `${card.name} ••${card.last4}` : 'Cartão'
-      return tx.installmentLabel
-        ? `${label} · Parcela ${tx.installmentLabel}`
-        : label
-    }
-    const acc = accounts.find((a) => a.id === tx.accountId)
-    if (tx.kind === 'transfer') {
-      const dest = accounts.find((a) => a.id === tx.destinationAccountId)
-      return `${acc?.name ?? 'Origem'} → ${dest?.name ?? 'Destino'}`
-    }
-    return `${CATEGORY_LABELS[tx.category]} · ${acc?.name ?? 'Sem conta'}`
-  }
+  const describeOrigin = (tx: TransactionRecord): string => tx.originLabel
 
   return (
     <div className="native-screen">
@@ -320,13 +301,13 @@ export function TransactionsScreen({
                   className={`inset-row__icon ${rec.kind === 'income' ? 'inset-row__icon--income' : ''}`.trim()}
                   onClick={() => onToggleRecurrencePause(rec.id)}
                   aria-label={
-                    rec.paused
-                      ? `Retomar ${rec.title}`
-                      : `Pausar ${rec.title}`
+                    rec.status === 'paused'
+                      ? `Retomar ${rec.description}`
+                      : `Pausar ${rec.description}`
                   }
-                  title={rec.paused ? 'Retomar recorrência' : 'Pausar recorrência'}
+                  title={rec.status === 'paused' ? 'Retomar recorrência' : 'Pausar recorrência'}
                 >
-                  {rec.paused ? (
+                  {rec.status === 'paused' ? (
                     <Play size={16} aria-hidden="true" />
                   ) : (
                     <Pause size={16} aria-hidden="true" />
@@ -335,11 +316,11 @@ export function TransactionsScreen({
                 <button
                   type="button"
                   className="inset-row__center"
-                  onClick={() => onEditRecurrence(rec)}
+                  onClick={() => onEditRecurrence(rec.id)}
                 >
-                  <span className="inset-row__title">{rec.title}</span>
+                  <span className="inset-row__title">{rec.description}</span>
                   <span className="inset-row__sub">
-                    {`Todo dia ${rec.dayOfMonth} · ${rec.paused ? 'Pausada' : 'Ativa'}`}
+                    {`Todo dia ${rec.dayOfMonth ?? Number(rec.startDate.slice(8, 10))} · ${rec.status === 'paused' ? 'Pausada' : 'Ativa'}`}
                   </span>
                 </button>
                 <div className="inset-row__right">
@@ -348,7 +329,7 @@ export function TransactionsScreen({
                   >
                     {`${rec.kind === 'income' ? '+' : '-'}${formatBRL(rec.amountCents, privacyHidden)}`}
                   </span>
-                  <span className="inset-row__tag">Mensal</span>
+                  <span className="inset-row__tag">{rec.frequency === 'monthly' ? 'Mensal' : rec.frequency === 'weekly' ? 'Semanal' : rec.frequency === 'biweekly' ? 'Quinzenal' : 'Anual'}</span>
                 </div>
               </div>
             ))}
@@ -409,8 +390,8 @@ export function TransactionsScreen({
               </div>
               <div className="inset-group">
                 {group.items.map((tx) => {
-                  const status = getTransactionSettlementStatus(tx)
-                  const settled = getTransactionSettledCents(tx)
+                  const status = tx.status
+                  const settled = tx.settledAmountCents
                   const isIncome = tx.kind === 'income'
                   const isTransfer =
                     tx.kind === 'transfer' || tx.kind === 'invoice_payment'
@@ -423,29 +404,14 @@ export function TransactionsScreen({
                         ? 'inset-row__icon--amber'
                         : ''
 
-                  const statusLabel =
-                    tx.kind === 'card'
-                      ? 'Na fatura'
-                      : tx.kind === 'invoice_payment'
-                        ? 'Fatura paga'
-                        : tx.kind === 'transfer'
-                          ? 'Interna'
-                          : status === 'settled'
-                            ? isIncome
-                              ? 'Recebida'
-                              : 'Paga'
-                            : status === 'partial'
-                              ? `Parcial (${formatBRL(settled, privacyHidden)})`
-                              : isIncome
-                                ? 'Prevista'
-                                : 'Pendente'
+                  const statusLabel = tx.statusLabel
 
                   return (
                     <button
                       key={tx.id}
                       type="button"
                       className="inset-row"
-                      onClick={() => onSelectTransaction(tx)}
+                      onClick={() => onSelectTransaction(tx.id)}
                     >
                       <span className={`inset-row__icon ${iconVariant}`.trim()}>
                         {renderCategoryIcon(tx.category)}

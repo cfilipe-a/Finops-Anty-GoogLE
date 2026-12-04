@@ -26,6 +26,7 @@ import { createFinanceOperationContext } from './application/session/createFinan
 import { projectLedgerToLegacyWorkspace } from './application/queries/projectLedgerToLegacyWorkspace'
 import { buildLedgerDashboardReadModel } from './application/queries/buildLedgerDashboardReadModel'
 import { buildAccountsReadModel } from './application/queries/buildAccountsReadModel'
+import { buildTransactionsReadModel } from './application/queries/buildTransactionsReadModel'
 import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
@@ -217,6 +218,10 @@ export function App() {
   const accountsReadModel = useMemo(
     () => buildAccountsReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
     [activeLedger, selectedMonth],
+  )
+  const transactionsReadModel = useMemo(
+    () => buildTransactionsReadModel(activeLedger, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    [activeLedger],
   )
   const projection3m = dashboard.projection3m
   const projection6m = dashboard.projection6m
@@ -605,7 +610,7 @@ export function App() {
               setAccountSheetKind('benefit')
               setAccountSheetOpen(true)
             }}
-            onSelectTransaction={(tx) => setDetailTxId(tx.id)}
+            onSelectTransaction={(txId) => setDetailTxId(txId)}
             onRegisterBenefitMovement={handleRegisterBenefitMovement}
           />
 
@@ -717,10 +722,8 @@ export function App() {
           canGoPrevMonth={monthIndex > 0}
           canGoNextMonth={monthIndex < CALENDAR_PERIODS.length - 1}
           privacyHidden={privacyHidden}
-          transactions={activeWorkspace.transactions}
-          accounts={activeWorkspace.accounts}
-          cards={activeWorkspace.cards}
-          recurrences={activeWorkspace.recurrences}
+          transactions={transactionsReadModel.transactions}
+          recurrences={transactionsReadModel.recurrences}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>
@@ -728,11 +731,13 @@ export function App() {
             )
           }
           onOpenQuickTx={openQuickTxWithKind}
-          onSelectTransaction={(tx) => setDetailTxId(tx.id)}
+          onSelectTransaction={(txId) => setDetailTxId(txId)}
           onOpenNewRecurrence={() => openNewPlanningItem('recurrence')}
-          onEditRecurrence={(rec) => {
+          onEditRecurrence={(recId) => {
+            const legacyRecurrence = activeWorkspace.recurrences.find((item) => item.id === recId)
+            if (!legacyRecurrence) return
             resetPlanningEdit()
-            setEditingRecurrence(rec)
+            setEditingRecurrence(legacyRecurrence)
             setPlanningSheetKind('recurrence')
             setPlanningSheetOpen(true)
           }}
