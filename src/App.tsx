@@ -24,7 +24,6 @@ import type { ComputedCard } from './core/v01FinanceEngine'
 import type { Account, CreditCard } from './core/finance'
 import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
-import { projectLedgerToLegacyWorkspace } from './application/queries/projectLedgerToLegacyWorkspace'
 import { buildLedgerDashboardReadModel } from './application/queries/buildLedgerDashboardReadModel'
 import { buildAccountsReadModel } from './application/queries/buildAccountsReadModel'
 import { buildTransactionsReadModel } from './application/queries/buildTransactionsReadModel'
@@ -53,7 +52,6 @@ import {
   type CreateCreditCardInput,
   type IsoTimestamp,
 } from './core/finance'
-import type { WorkspaceMode } from './core/v01Types'
 import { buildTransactionDetailReadModel } from './application/queries/buildTransactionDetailReadModel'
 import type {
   CreateGoalInput,
@@ -79,6 +77,8 @@ function readSystemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
+type WorkspaceMode = 'demo' | 'user'
+
 export function App() {
   const nextIdCounterRef = useRef(1)
   const createSessionId = (prefix: string) => {
@@ -96,10 +96,6 @@ export function App() {
   )
   const workspaceMode = financeSession.mode
   const activeLedger = getActiveFinanceLedger(financeSession)
-  const activeWorkspace = useMemo(
-    () => projectLedgerToLegacyWorkspace(activeLedger),
-    [activeLedger],
-  )
   const createOperationContext = () =>
     createFinanceOperationContext({
       now: new Date(),
