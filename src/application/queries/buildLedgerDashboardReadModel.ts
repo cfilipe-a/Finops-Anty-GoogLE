@@ -1,4 +1,3 @@
-import type { FinanceLedgerState } from '../../core/finance'
 import {
   calculateInvoiceSummary,
   computeBudgetComparisons,
