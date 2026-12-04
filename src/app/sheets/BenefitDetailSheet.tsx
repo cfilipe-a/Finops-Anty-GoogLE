@@ -11,38 +11,40 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
-import type { ComputedAccount } from '../../core/v01FinanceEngine'
 import type { BenefitActivityItem } from '../../application/queries/projectBenefitActivity'
-import type {
-  AccountRecord,
-  CategoryKey,
-  TransactionRecord,
-} from '../../core/v01Types'
-import { CATEGORY_LABELS, EXPENSE_CATEGORIES } from '../../core/v01Types'
+import type { Account } from '../../core/finance'
 import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 
+type BenefitExpenseCategory = 'housing' | 'food' | 'transport' | 'health' | 'subscriptions' | 'leisure' | 'other'
+const BENEFIT_EXPENSE_CATEGORIES: readonly { value: BenefitExpenseCategory; label: string }[] = [
+  { value: 'housing', label: 'Moradia' }, { value: 'food', label: 'Alimentação' },
+  { value: 'transport', label: 'Transporte' }, { value: 'health', label: 'Saúde' },
+  { value: 'subscriptions', label: 'Assinaturas' }, { value: 'leisure', label: 'Lazer' },
+  { value: 'other', label: 'Outros' },
+]
+
 interface BenefitDetailSheetProps {
-  benefit: ComputedAccount | null
-  transactions: readonly TransactionRecord[]
-  benefitActivity?: readonly BenefitActivityItem[]
+  benefit: Account | null
+  currentBalanceCents: number
+  benefitActivity: readonly BenefitActivityItem[]
   privacyHidden: boolean
   defaultDate: string
   onClose: () => void
-  onEditBenefit: (benefit: AccountRecord) => void
-  onSelectTransaction: (tx: TransactionRecord) => void
+  onEditBenefit: (benefit: Account) => void
+  onSelectTransaction: (expenseId: string) => void
   onRegisterBenefitMovement: (payload: {
     benefitId: string
     operation: 'credit' | 'usage'
     title: string
     amountCents: number
     date: string
-    category: CategoryKey
+    category: BenefitExpenseCategory
   }) => void
 }
 
 export function BenefitDetailSheet({
   benefit,
-  transactions,
+  currentBalanceCents,
   benefitActivity,
   privacyHidden,
   defaultDate,
@@ -57,9 +59,7 @@ export function BenefitDetailSheet({
   const [amountCents, setAmountCents] = useState(0)
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(defaultDate)
-  const [category, setCategory] = useState<
-    Exclude<CategoryKey, 'work' | 'transfer' | 'invoice_payment'>
-  >(() => (benefit?.benefitType === 'VT' ? 'transport' : 'food'))
+  const [category, setCategory] = useState<BenefitExpenseCategory>(() => (benefit?.benefitType === 'VT' ? 'transport' : 'food'))
   const [error, setError] = useState('')
 
   if (!benefit) {
@@ -69,19 +69,7 @@ export function BenefitDetailSheet({
   const benefitType = benefit.benefitType ?? 'VA'
   const rules = benefit.benefitRules
 
-  // Prefer the native benefit subledger read model. Legacy transaction rows are
-  // retained only as a temporary fallback for older callers.
   const history = benefitActivity
-    ? [...benefitActivity].sort((a,b) => b.date.localeCompare(a.date))
-    : transactions
-        .filter(tx => tx.accountId === benefit.id || tx.destinationAccountId === benefit.id || tx.payments.some(payment => payment.accountId === benefit.id))
-        .map(tx => ({
-          id: tx.id, benefitAccountId: benefit.id,
-          kind: tx.kind === 'income' ? 'credit' as const : 'usage' as const,
-          amountCents: tx.amountCents, date: tx.date, description: tx.title,
-          relatedExpenseId: tx.kind === 'expense' ? tx.id : undefined,
-        }))
-        .sort((a,b) => b.date.localeCompare(a.date))
 
   const totalCreditsCents = history
     .filter(item => item.kind === 'credit')
@@ -163,7 +151,7 @@ export function BenefitDetailSheet({
         <div>
           <span className="inset-row__sub">Saldo disponível para uso</span>
           <div id="benefit-detail-balance" className="projection-headline-val">
-            {formatBRL(benefit.currentBalanceCents, privacyHidden)}
+            {formatBRL(currentBalanceCents, privacyHidden)}
           </div>
         </div>
 
@@ -274,16 +262,10 @@ export function BenefitDetailSheet({
                 value={category}
                 onChange={(event) =>
                   setCategory(
-                    event.target.value as Exclude<
-                      CategoryKey,
-                      'work' | 'transfer' | 'invoice_payment'
-                    >,
+                    event.target.value as BenefitExpenseCategory,
                   )
                 }
-                options={EXPENSE_CATEGORIES.map((c) => ({
-                  value: c,
-                  label: CATEGORY_LABELS[c],
-                }))}
+                options={BENEFIT_EXPENSE_CATEGORIES}
               />
             ) : null}
           </div>
@@ -327,20 +309,17 @@ export function BenefitDetailSheet({
             {history.map((item) => {
               const isCredit = item.kind === 'credit'
               const isPositive = isCredit || (item.kind === 'adjustment' && item.amountCents > 0)
-              const relatedTransaction = item.relatedExpenseId
-                ? transactions.find(tx => tx.id === item.relatedExpenseId)
-                : undefined
               const sign = item.kind === 'usage' || item.kind === 'expiration' || item.amountCents < 0 ? '-' : '+'
               return (
                 <button
                   key={item.id}
                   type="button"
                   className="inset-row"
-                  disabled={!relatedTransaction}
+                  disabled={!item.relatedExpenseId}
                   onClick={() => {
-                    if (!relatedTransaction) return
+                    if (!item.relatedExpenseId) return
                     onClose()
-                    onSelectTransaction(relatedTransaction)
+                    onSelectTransaction(item.relatedExpenseId)
                   }}
                 >
                   <span className={`inset-row__icon ${isPositive ? 'inset-row__icon--income' : ''}`.trim()}>

@@ -20,7 +20,7 @@ import { TransactionDetailSheet } from './app/sheets/TransactionDetailSheet'
 import { AppShell } from './app/shell/AppShell'
 import { GlobalSheets } from './app/shell/GlobalSheets'
 import { DEFAULT_SELECTED_MONTH } from './core/v01DemoDataset'
-import type { ComputedAccount, ComputedCard } from './core/v01FinanceEngine'
+import type { ComputedCard } from './core/v01FinanceEngine'
 import type { Account, CreditCard } from './core/finance'
 import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
@@ -53,7 +53,7 @@ import {
   type CreateCreditCardInput,
   type IsoTimestamp,
 } from './core/finance'
-import type { CategoryKey, WorkspaceMode } from './core/v01Types'
+import type { WorkspaceMode } from './core/v01Types'
 import { buildTransactionDetailReadModel } from './application/queries/buildTransactionDetailReadModel'
 import type {
   CreateGoalInput,
@@ -508,7 +508,7 @@ export function App() {
 
   const handleRegisterBenefitMovement = (payload: {
     benefitId: string; operation: 'credit' | 'usage'; title: string;
-    amountCents: number; date: string; category: CategoryKey
+    amountCents: number; date: string; category: string
   }) => {
     if (payload.operation === 'credit') {
       const transition = executeBenefitCommandForSession(financeSession, {
@@ -543,9 +543,12 @@ export function App() {
     setToastMessage('Consumo registrado no subledger de benefícios')
   }
 
-  const detailBenefit: ComputedAccount | null = detailBenefitId
-    ? (summary.accounts.find((a) => a.id === detailBenefitId && a.group === 'benefit') ?? null)
+  const detailBenefit: Account | null = detailBenefitId
+    ? (activeLedger.accounts.find((account) => account.id === detailBenefitId && account.group === 'benefit' && account.status === 'active') ?? null)
     : null
+  const detailBenefitBalanceCents = detailBenefit
+    ? (accountsReadModel.accounts.find((account) => account.id === detailBenefit.id)?.currentBalanceCents ?? 0)
+    : 0
 
   const defaultEventDate = createOperationContext().referenceToday
 
@@ -657,7 +660,7 @@ export function App() {
           <BenefitDetailSheet
             key={detailBenefit?.id ?? 'closed-benefit-detail'}
             benefit={detailBenefit}
-            transactions={activeWorkspace.transactions}
+            currentBalanceCents={detailBenefitBalanceCents}
             benefitActivity={detailBenefitId ? projectBenefitActivity(activeLedger, detailBenefitId) : []}
             privacyHidden={privacyHidden}
             defaultDate={defaultEventDate}
@@ -670,7 +673,7 @@ export function App() {
               setAccountSheetKind('benefit')
               setAccountSheetOpen(true)
             }}
-            onSelectTransaction={(txId) => setDetailTxId(txId)}
+            onSelectTransaction={(expenseId) => setDetailTxId(expenseId)}
             onRegisterBenefitMovement={handleRegisterBenefitMovement}
           />
 
