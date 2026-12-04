@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import {
-  addInvoicePayment, calculateInvoiceSummary, computeAccountBalance,
+  addInvoicePayment, calculateCardDebtSummary, calculateInvoiceSummary, computeAccountBalance,
   createAccount, createCreditCard, createCardPurchase, createEmptyLedgerState,
   moveCardPurchaseToInvoiceMonth, registerCardPurchaseRefund, recordInvoiceReconciliation, setInvoiceCycleStatus,
 } from '../../core/finance'
@@ -84,4 +84,38 @@ it('registra divergência para revisão sem criar despesa e permite ajustar o ci
   const summary = value(calculateInvoiceSummary(closed.nextState, card.result.id, '2026-12', '2026-12-08'))
   expect(summary.value.cycleStatus).toBe('closed')
   expect(summary.value.totalCents).toBe(0)
+})
+
+
+describe('Finance Core — dívida consolidada de cartão', () => {
+  it('consolida ciclos distintos e considera pagamentos parciais e inativos', () => {
+    const ctx = context()
+    const account = value(createAccount(createEmptyLedgerState(), { name: 'Conta', group: 'operational', subtype: 'bank', initialBalanceCents: 50000, referenceDate: '2026-12-01' }, ctx))
+    const card = value(createCreditCard(account.nextState, { name: 'Cartão', last4: '4321', closingDay: 10, dueDay: 20, limitCents: 20000 }, ctx))
+    const dec = value(createCardPurchase(card.nextState, { cardId: card.result.id, description: 'Dezembro', totalAmountCents: 10000, purchaseDate: '2026-12-05' }, ctx))
+    const jan = value(createCardPurchase(dec.nextState, { cardId: card.result.id, description: 'Janeiro', totalAmountCents: 8000, purchaseDate: '2026-12-15' }, ctx))
+    const paid = value(addInvoicePayment(jan.nextState, { cardId: card.result.id, invoiceMonth: '2026-12', amountCents: 4000, paymentDate: '2026-12-20', source: { type: 'account', accountId: account.result.id } }, ctx))
+    const summary = value(calculateCardDebtSummary(paid.nextState, card.result.id, '2026-12-20'))
+    expect(summary.value.totalDebtCents).toBe(14000)
+    expect(summary.value.availableLimitCents).toBe(6000)
+    expect(summary.value.utilizationPct).toBe(70)
+
+    const inactiveState = {
+      ...paid.nextState,
+      invoicePayments: paid.nextState.invoicePayments.map((payment) => ({ ...payment, lifecycleStatus: 'reversed' as const })),
+    }
+    const afterReversal = value(calculateCardDebtSummary(inactiveState, card.result.id, '2026-12-20'))
+    expect(afterReversal.value.totalDebtCents).toBe(18000)
+  })
+
+  it('não usa crédito excedente de uma fatura para compensar dívida de outro ciclo', () => {
+    const ctx = context()
+    const card = value(createCreditCard(createEmptyLedgerState(), { name: 'Cartão', last4: '9876', closingDay: 10, dueDay: 20, limitCents: 10000 }, ctx))
+    const purchase = value(createCardPurchase(card.nextState, { cardId: card.result.id, description: 'Compra', totalAmountCents: 5000, purchaseDate: '2026-12-05' }, ctx))
+    const overpaid = value(addInvoicePayment(purchase.nextState, { cardId: card.result.id, invoiceMonth: '2026-12', amountCents: 7000, paymentDate: '2026-12-20', source: { type: 'external' } }, ctx))
+    const nextPurchase = value(createCardPurchase(overpaid.nextState, { cardId: card.result.id, description: 'Outra compra', totalAmountCents: 3000, purchaseDate: '2026-12-15' }, ctx))
+    const summary = value(calculateCardDebtSummary(nextPurchase.nextState, card.result.id, '2026-12-20'))
+    expect(summary.value.totalDebtCents).toBe(3000)
+    expect(summary.value.availableLimitCents).toBe(7000)
+  })
 })
