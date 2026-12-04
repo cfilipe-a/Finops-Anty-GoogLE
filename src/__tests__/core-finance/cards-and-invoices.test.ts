@@ -112,7 +112,7 @@ describe('Finance Core — dívida consolidada de cartão', () => {
     const ctx = context()
     const card = value(createCreditCard(createEmptyLedgerState(), { name: 'Cartão', last4: '9876', closingDay: 10, dueDay: 20, limitCents: 10000 }, ctx))
     const purchase = value(createCardPurchase(card.nextState, { cardId: card.result.id, description: 'Compra', totalAmountCents: 5000, purchaseDate: '2026-12-05' }, ctx))
-    const overpaid = value(addInvoicePayment(purchase.nextState, { cardId: card.result.id, invoiceMonth: '2026-12', amountCents: 7000, paymentDate: '2026-12-20', source: { type: 'external' } }, ctx))
+    const overpaid = value(addInvoicePayment(purchase.nextState, { cardId: card.result.id, invoiceMonth: '2026-12', amountCents: 7000, paymentDate: '2026-12-20', source: { type: 'unknown', reconciliationStatus: 'pending_reconciliation' } }, ctx))
     const nextPurchase = value(createCardPurchase(overpaid.nextState, { cardId: card.result.id, description: 'Outra compra', totalAmountCents: 3000, purchaseDate: '2026-12-15' }, ctx))
     const summary = value(calculateCardDebtSummary(nextPurchase.nextState, card.result.id, '2026-12-20'))
     expect(summary.value.totalDebtCents).toBe(3000)
