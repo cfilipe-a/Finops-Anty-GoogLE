@@ -155,6 +155,9 @@ export function App() {
   const selectedMonth =
     CALENDAR_PERIODS[monthIndex]?.id ?? DEFAULT_SELECTED_MONTH
 
+  const referenceDate = new Date()
+  const referenceToday = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}-${String(referenceDate.getDate()).padStart(2, '0')}`
+
   const resolvedTheme: ResolvedTheme =
     themeMode === 'auto'
       ? systemPrefersDark
@@ -207,37 +210,32 @@ export function App() {
 
   // All financial totals and projections are calculated by the Finance Core.
   const dashboard = useMemo(
-    () => buildLedgerDashboardReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    () => buildLedgerDashboardReadModel(activeLedger, selectedMonth, referenceToday),
     [activeLedger, selectedMonth],
   )
   const summary = dashboard.summary
   const accountsReadModel = useMemo(
-    () => buildAccountsReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    () => buildAccountsReadModel(activeLedger, selectedMonth, referenceToday),
     [activeLedger, selectedMonth],
   )
   const transactionsReadModel = useMemo(
-    () => buildTransactionsReadModel(activeLedger, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday, selectedMonth),
-    [activeLedger],
+    () => buildTransactionsReadModel(activeLedger, referenceToday, selectedMonth),
+    [activeLedger, selectedMonth],
   )
   const planningReadModel = useMemo(
-    () => buildPlanningReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    () => buildPlanningReadModel(activeLedger, selectedMonth, referenceToday),
     [activeLedger, selectedMonth],
   )
   const overviewReadModel = useMemo(
-    () => buildOverviewReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    () => buildOverviewReadModel(activeLedger, selectedMonth, referenceToday),
     [activeLedger, selectedMonth],
   )
   const analysisReadModel = useMemo(
-    () => buildAnalysisReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    () => buildAnalysisReadModel(activeLedger, selectedMonth, referenceToday),
     [activeLedger, selectedMonth],
   )
-  const projection3m = dashboard.projection3m
-  const projection6m = dashboard.projection6m
-  const projection12m = dashboard.projection12m
-  const dailyProjection = dashboard.dailyProjection
-
   const detailTx = detailTxId
-    ? buildTransactionDetailReadModel(activeLedger, detailTxId, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday)
+    ? buildTransactionDetailReadModel(activeLedger, detailTxId, referenceToday)
     : null
 
   const payingInvoiceCard = payingInvoiceCardId
@@ -538,7 +536,7 @@ export function App() {
     ? (accountsReadModel.accounts.find((account) => account.id === detailBenefit.id)?.currentBalanceCents ?? 0)
     : 0
 
-  const defaultEventDate = createOperationContext().referenceToday
+  const defaultEventDate = referenceToday
 
   // --- Clicking any Commitment opens its real detail/payment sheet ---
   const handleSelectCommitment = (commitment: { sourceId: string; sourceType: 'expense' | 'invoice' | 'recurrence' }) => {
