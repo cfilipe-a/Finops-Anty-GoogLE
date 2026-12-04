@@ -1,5 +1,6 @@
 import type { Account, CreditCard, FinanceLedgerState } from '../../core/finance'
 import {
+  calculateCardDebtSummary,
   calculateInvoiceSummary,
   computeConsolidatedBalances,
 } from '../../core/finance'
@@ -67,21 +68,7 @@ export function buildAccountsReadModel(
     .filter((card: CreditCard) => card.status === 'active')
     .map((card) => {
       const current = unwrap(calculateInvoiceSummary(ledger, card.id, selectedMonth, referenceToday))
-      const invoiceMonths = new Set<string>([
-        selectedMonth,
-        ...ledger.cardInstallments.filter((item) => item.cardId === card.id).map((item) => item.invoiceMonth),
-        ...ledger.cardInvoices.filter((item) => item.cardId === card.id).map((item) => item.cycleMonth),
-        ...ledger.invoicePayments.filter((item) => item.cardId === card.id).map((item) => item.invoiceMonth),
-        ...ledger.cardAdjustments.filter((item) => item.cardId === card.id).map((item) => item.invoiceMonth),
-        ...ledger.refunds
-          .filter((item) => item.lifecycleStatus === 'active' && item.targetType === 'card_purchase' && item.destination.type === 'card_credit' && item.destination.cardId === card.id)
-          .map((item) => item.destination.type === 'card_credit' ? item.destination.invoiceMonth : selectedMonth),
-      ])
-      let totalDebtCents = 0
-      for (const month of invoiceMonths) {
-        const invoice = unwrap(calculateInvoiceSummary(ledger, card.id, month, referenceToday))
-        totalDebtCents += Math.max(0, invoice.remainingCents)
-      }
+      const debt = unwrap(calculateCardDebtSummary(ledger, card.id, referenceToday))
       return {
         id: card.id,
         name: card.name,
@@ -94,10 +81,8 @@ export function buildAccountsReadModel(
           paidCents: current.paidCents,
           totalCents: current.totalCents,
         },
-        availableLimitCents: card.limitCents - totalDebtCents,
-        utilizationPct: card.limitCents > 0
-          ? Math.min(100, Math.max(0, Math.round((totalDebtCents / card.limitCents) * 100)))
-          : 0,
+        availableLimitCents: debt.availableLimitCents,
+        utilizationPct: debt.utilizationPct,
       }
     })
   return {
