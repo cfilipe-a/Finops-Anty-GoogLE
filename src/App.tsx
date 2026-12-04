@@ -21,6 +21,7 @@ import { AppShell } from './app/shell/AppShell'
 import { GlobalSheets } from './app/shell/GlobalSheets'
 import { DEFAULT_SELECTED_MONTH } from './core/v01DemoDataset'
 import type { ComputedAccount, ComputedCard } from './core/v01FinanceEngine'
+import type { Account, CreditCard } from './core/finance'
 import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
 import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
 import { projectLedgerToLegacyWorkspace } from './application/queries/projectLedgerToLegacyWorkspace'
@@ -49,13 +50,12 @@ import {
   createExpense,
   addExpensePayment,
   type CreateAccountInput,
+  type CreateCreditCardInput,
   type IsoTimestamp,
 } from './core/finance'
 import type {
-  AccountRecord,
   BudgetRecord,
   CategoryKey,
-  CreditCardRecord,
   GoalRecord,
   OrganizationalReserveRecord,
   RecurrenceRecord,
@@ -139,10 +139,10 @@ export function App() {
   const [accountSheetOpen, setAccountSheetOpen] = useState(false)
   const [accountSheetKind, setAccountSheetKind] =
     useState<AccountEntityKind>('checking')
-  const [editingAccount, setEditingAccount] = useState<AccountRecord | null>(
+  const [editingAccount, setEditingAccount] = useState<Account | null>(
     null,
   )
-  const [editingCard, setEditingCard] = useState<CreditCardRecord | null>(null)
+  const [editingCard, setEditingCard] = useState<CreditCard | null>(null)
   const [payingInvoiceCardId, setPayingInvoiceCardId] = useState<string | null>(
     null,
   )
@@ -315,43 +315,54 @@ export function App() {
     setAccountSheetOpen(true)
   }
 
-  const handleSaveAccount = (data: Omit<AccountRecord, 'id'>, editingId?: string) => {
-    const existingAccount = editingId ? activeLedger.accounts.find(item => item.id === editingId) : undefined
+  const handleSaveAccount = (data: CreateAccountInput, editingId?: string) => {
+    const existingAccount = editingId
+      ? activeLedger.accounts.find(item => item.id === editingId)
+      : undefined
     if (existingAccount && existingAccount.initialBalanceCents !== data.initialBalanceCents) {
       setToastMessage('O saldo inicial é um dado histórico e não pode ser sobrescrito pelo formulário. Use um ajuste de saldo para corrigir o saldo atual.')
       return
     }
-    const group = data.group === 'benefit' ? 'benefit' : data.group === 'vault' ? 'vault' : 'operational'
-    const subtype = group === 'benefit' ? 'benefit' : group === 'vault' ? 'vault' :
-      (['bank','digital','cash','manual'].includes(data.subtype) ? data.subtype : 'bank')
-    const transition = executeAccountCommandForSession(financeSession, editingId
-      ? { type: 'update', input: { accountId: editingId, name: data.name, subtype: subtype as never, benefitType: data.benefitType, excludedFromAvailability: group !== 'operational', institution: data.institution, benefitRules: data.benefitRules } }
-      : { type: 'create', input: {
-          name: data.name, group, subtype: subtype as never,
-          initialBalanceCents: data.initialBalanceCents, referenceDate: data.referenceDate,
-          excludedFromAvailability: group !== 'operational',
-          institution: data.institution, benefitType: data.benefitType,
-          benefitRules: data.benefitRules,
-        } as CreateAccountInput }, createOperationContext())
+    const transition = executeAccountCommandForSession(
+      financeSession,
+      editingId
+        ? {
+            type: 'update',
+            input: {
+              accountId: editingId,
+              name: data.name,
+              subtype: data.subtype,
+              benefitType: data.benefitType,
+              excludedFromAvailability: data.excludedFromAvailability ?? data.group !== 'operational',
+              institution: data.institution,
+              benefitRules: data.benefitRules,
+            },
+          }
+        : { type: 'create', input: data },
+      createOperationContext(),
+    )
     if (commitTransition(transition)) setToastMessage(`Conta "${data.name}" salva no Core`)
   }
 
-  const handleSaveCard = (data: Omit<CreditCardRecord, 'id'>, editingId?: string) => {
-    const transition = executeCreditCardCommandForSession(financeSession, editingId
-      ? {
-          type: 'update',
-          input: {
-            cardId: editingId, name: data.name, last4: data.last4,
-            limitCents: data.limitCents, closingDay: data.closingDay, dueDay: data.dueDay,
-          },
-        }
-      : {
-          type: 'create',
-          input: {
-            name: data.name, last4: data.last4, limitCents: data.limitCents,
-            closingDay: data.closingDay, dueDay: data.dueDay,
-          },
-        }, createOperationContext())
+  const handleSaveCard = (data: CreateCreditCardInput, editingId?: string) => {
+    const transition = executeCreditCardCommandForSession(
+      financeSession,
+      editingId
+        ? {
+            type: 'update',
+            input: {
+              cardId: editingId,
+              name: data.name,
+              last4: data.last4,
+              limitCents: data.limitCents,
+              closingDay: data.closingDay,
+              dueDay: data.dueDay,
+              defaultPaymentAccountId: data.defaultPaymentAccountId,
+            },
+          }
+        : { type: 'create', input: data },
+      createOperationContext(),
+    )
     if (commitTransition(transition)) setToastMessage(`Cartão "${data.name}" cadastrado`)
   }
 
@@ -642,8 +653,10 @@ export function App() {
             defaultDate={defaultEventDate}
             onClose={() => setDetailBenefitId(null)}
             onEditBenefit={(acc) => {
+              const account = activeLedger.accounts.find((item) => item.id === acc.id)
+              if (!account) return
               setEditingCard(null)
-              setEditingAccount(acc)
+              setEditingAccount(account)
               setAccountSheetKind('benefit')
               setAccountSheetOpen(true)
             }}
@@ -677,7 +690,7 @@ export function App() {
           <PayInvoiceSheet
             key={payingInvoiceCard?.id ?? 'closed-pay-inv'}
             card={payingInvoiceCard}
-            accounts={activeWorkspace.accounts}
+            accounts={accountsReadModel.accounts}
             defaultDate={defaultEventDate}
             onClose={() => setPayingInvoiceCardId(null)}
             onPayInvoice={handlePayInvoice}
@@ -789,16 +802,16 @@ export function App() {
           accounts={accountsReadModel}
           onOpenNewEntity={handleOpenNewAccountEntity}
           onEditAccount={(accountId) => {
-            const account = activeWorkspace.accounts.find((item) => item.id === accountId)
+            const account = activeLedger.accounts.find((item) => item.id === accountId)
             if (!account) return
             setEditingCard(null)
             setEditingAccount(account)
-            setAccountSheetKind(account.group)
+            setAccountSheetKind(account.group === 'operational' ? 'checking' : account.group)
             setAccountSheetOpen(true)
           }}
           onSelectBenefit={(benefitId) => setDetailBenefitId(benefitId)}
           onEditCard={(cardId) => {
-            const card = activeWorkspace.cards.find((item) => item.id === cardId)
+            const card = activeLedger.cards.find((item) => item.id === cardId)
             if (!card) return
             setEditingAccount(null)
             setEditingCard(card)
