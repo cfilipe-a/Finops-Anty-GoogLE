@@ -27,6 +27,7 @@ import { projectLedgerToLegacyWorkspace } from './application/queries/projectLed
 import { buildLedgerDashboardReadModel } from './application/queries/buildLedgerDashboardReadModel'
 import { buildAccountsReadModel } from './application/queries/buildAccountsReadModel'
 import { buildTransactionsReadModel } from './application/queries/buildTransactionsReadModel'
+import { buildPlanningReadModel } from './application/queries/buildPlanningReadModel'
 import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
@@ -222,6 +223,10 @@ export function App() {
   const transactionsReadModel = useMemo(
     () => buildTransactionsReadModel(activeLedger, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday, selectedMonth),
     [activeLedger],
+  )
+  const planningReadModel = useMemo(
+    () => buildPlanningReadModel(activeLedger, selectedMonth, createFinanceOperationContext({ now: new Date(), generateId: createSessionId }).referenceToday),
+    [activeLedger, selectedMonth],
   )
   const projection3m = dashboard.projection3m
   const projection6m = dashboard.projection6m
@@ -532,6 +537,28 @@ export function App() {
     }
   }
 
+  const handleSelectPlanningCommitment = (commitment: { sourceId: string; sourceType: 'expense' | 'invoice' | 'recurrence' }) => {
+    if (commitment.sourceType === 'expense') {
+      setDetailTxId(commitment.sourceId)
+      return
+    }
+    if (commitment.sourceType === 'invoice') {
+      setPayingInvoiceCardId(commitment.sourceId)
+      return
+    }
+    const recurrence = activeWorkspace.recurrences.find(item => item.id === commitment.sourceId)
+    if (!recurrence) {
+      setToastMessage('A edição desta frequência será migrada na etapa 1.7.5.')
+      return
+    }
+    if (recurrence) {
+      resetPlanningEdit()
+      setEditingRecurrence(recurrence)
+      setPlanningSheetKind('recurrence')
+      setPlanningSheetOpen(true)
+    }
+  }
+
   return (
     <AppShell
       activeArea={activeArea}
@@ -777,40 +804,41 @@ export function App() {
         <PlanningScreen
           selectedMonth={selectedMonth}
           privacyHidden={privacyHidden}
-          summary={summary}
-          monthlyProjection3m={projection3m}
-          monthlyProjection6m={projection6m}
-          monthlyProjection12m={projection12m}
-          dailyProjection={dailyProjection}
-          goals={activeWorkspace.goals}
-          reserves={activeWorkspace.reserves}
-          recurrences={activeWorkspace.recurrences}
+          readModel={planningReadModel}
           onOpenNewItem={openNewPlanningItem}
-          onEditGoal={(goal) => {
+          onEditGoal={(goalId) => {
+            const goal = activeWorkspace.goals.find((item) => item.id === goalId)
+            if (!goal) return
             resetPlanningEdit()
             setEditingGoal(goal)
             setPlanningSheetKind('goal')
             setPlanningSheetOpen(true)
           }}
-          onEditReserve={(reserve) => {
+          onEditReserve={(reserveId) => {
+            const reserve = activeWorkspace.reserves.find((item) => item.id === reserveId)
+            if (!reserve) return
             resetPlanningEdit()
             setEditingReserve(reserve)
             setPlanningSheetKind('reserve')
             setPlanningSheetOpen(true)
           }}
-          onEditBudget={(budget) => {
+          onEditBudget={(budgetId) => {
+            const budget = activeWorkspace.budgets.find((item) => item.id === budgetId)
+            if (!budget) return
             resetPlanningEdit()
             setEditingBudget(budget)
             setPlanningSheetKind('budget')
             setPlanningSheetOpen(true)
           }}
-          onEditRecurrence={(rec) => {
+          onEditRecurrence={(recurrenceId) => {
+            const recurrence = activeWorkspace.recurrences.find((item) => item.id === recurrenceId)
+            if (!recurrence) return
             resetPlanningEdit()
-            setEditingRecurrence(rec)
+            setEditingRecurrence(recurrence)
             setPlanningSheetKind('recurrence')
             setPlanningSheetOpen(true)
           }}
-          onSelectCommitment={handleSelectCommitment}
+          onSelectCommitment={handleSelectPlanningCommitment}
         />
       ) : null}
 
