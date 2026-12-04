@@ -158,12 +158,13 @@ export function createDemoFinanceLedger(): FinanceLedgerState {
     updatedAt: createdAt,
   }
 
-  const installments: CardInstallment[] = [
+  const installmentSchedule: readonly (readonly [string, number])[] = [
     ['2026-11', 1],
     ['2026-12', 2],
     ['2027-01', 3],
     ['2027-02', 4],
-  ].map(([invoiceMonth, number]) => ({
+  ]
+  const installments: CardInstallment[] = installmentSchedule.map(([invoiceMonth, number]) => ({
     id: `demo-installment-${number}`,
     purchaseId: purchase.id,
     cardId: purchase.cardId,
