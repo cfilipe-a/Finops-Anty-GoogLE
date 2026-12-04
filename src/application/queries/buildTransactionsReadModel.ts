@@ -44,7 +44,7 @@ export function buildTransactionsReadModel(ledger: FinanceLedgerState, reference
     if (!result.ok) throw new Error(result.errors.map(e => e.message).join('; '))
     const s = result.value
     const account = expense.expectedAccountId ? accounts.get(expense.expectedAccountId) : undefined
-    items.push({ id: expense.id, kind: 'expense', title: expense.description, amountCents: expense.amountCents, date: expense.eventDate, category: expense.categoryId ?? 'other', accountId: expense.expectedAccountId, originLabel: `${expense.categoryId ?? 'Outros'} · ${account ?? 'Sem conta'}`, status: s.situation === 'reversed' ? 'cancelled' : s.situation, statusLabel: labelStatus(s.situation, 'expense', s.settledAmountCents), settledAmountCents: s.settledAmountCents })
+    items.push({ id: expense.id, kind: 'expense', title: expense.description, amountCents: s.originalAmountCents, date: expense.eventDate, category: expense.categoryId ?? 'other', accountId: expense.expectedAccountId, originLabel: `${expense.categoryId ?? 'Outros'} · ${account ?? 'Sem conta'}`, status: s.situation === 'reversed' ? 'cancelled' : s.situation, statusLabel: labelStatus(s.situation, 'expense', s.settledAmountCents), settledAmountCents: s.settledAmountCents })
   }
   for (const income of ledger.incomes) {
     if (income.lifecycleStatus === 'reversed') continue
@@ -52,7 +52,7 @@ export function buildTransactionsReadModel(ledger: FinanceLedgerState, reference
     if (!result.ok) throw new Error(result.errors.map(e => e.message).join('; '))
     const s = result.value
     const account = income.expectedAccountId ? accounts.get(income.expectedAccountId) : undefined
-    items.push({ id: income.id, kind: 'income', title: income.description, amountCents: income.amountCents, date: income.expectedDate, category: income.categoryId ?? 'other', accountId: income.expectedAccountId, originLabel: `${income.categoryId ?? 'Outros'} · ${account ?? 'Sem conta'}`, status: s.situation === 'reversed' ? 'cancelled' : s.situation, statusLabel: labelStatus(s.situation, 'income', s.settledAmountCents), settledAmountCents: s.settledAmountCents })
+    items.push({ id: income.id, kind: 'income', title: income.description, amountCents: s.originalAmountCents, date: income.expectedDate, category: income.categoryId ?? 'other', accountId: income.expectedAccountId, originLabel: `${income.categoryId ?? 'Outros'} · ${account ?? 'Sem conta'}`, status: s.situation === 'reversed' ? 'cancelled' : s.situation, statusLabel: labelStatus(s.situation, 'income', s.settledAmountCents), settledAmountCents: s.settledAmountCents })
   }
   for (const transfer of ledger.transfers) {
     if (transfer.lifecycleStatus !== 'active') continue
@@ -73,6 +73,9 @@ export function buildTransactionsReadModel(ledger: FinanceLedgerState, reference
     items.push({ id: payment.id, kind: 'invoice_payment', title: payment.note ?? 'Pagamento de fatura', amountCents: payment.amountCents, date: payment.paymentDate, category: 'invoice_payment', cardId: payment.cardId, accountId: payment.source.type === 'account' ? payment.source.accountId : undefined, originLabel: `${cards.get(payment.cardId) ?? 'Cartão'} · Fatura`, status: 'settled', statusLabel: 'Fatura paga', settledAmountCents: payment.amountCents })
   }
   items.sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+  // Totals are presentation aggregates of the Core's validated nominal amounts.
+  // Month grouping uses the transaction's competence date already stored on the record:
+  // eventDate for expenses and expectedDate for incomes; settlement rules stay in the Core.
   const summary = {
     selectedMonthIncomeCents: items.filter(item => item.kind === 'income' && item.date.slice(0, 7) === selectedMonth).reduce((total, item) => total + item.amountCents, 0),
     selectedMonthExpenseCents: items.filter(item => (item.kind === 'expense' || item.kind === 'card') && item.date.slice(0, 7) === selectedMonth).reduce((total, item) => total + item.amountCents, 0),
