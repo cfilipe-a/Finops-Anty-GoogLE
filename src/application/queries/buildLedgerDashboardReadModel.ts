@@ -1,4 +1,5 @@
 import {
+  calculateCardDebtSummary,
   calculateInvoiceSummary,
   computeBudgetComparisons,
   computeConsolidatedBalances,
@@ -64,15 +65,9 @@ export function buildLedgerDashboardReadModel(
     const snapshot = balances.accounts.find(item => item.accountId === account.id)
     return { id: account.id, name: account.name, group: account.group, institution: account.institution ?? account.description, benefitType: account.benefitType, archived: account.status === 'archived', currentBalanceCents: snapshot?.currentBalanceCents ?? 0 }
   })
-  const monthsForCards = new Set<string>([
-    selectedMonth,
-    ...ledger.cardInstallments.map(item => item.invoiceMonth),
-    ...ledger.cardInvoices.map(item => item.cycleMonth),
-  ])
   const cards: DashboardCardItem[] = ledger.cards.filter(card => card.status === 'active').map(card => {
-    const summaries = [...monthsForCards].map(month => safe(calculateInvoiceSummary(ledger, card.id, month, referenceToday)))
+    const debt = safe(calculateCardDebtSummary(ledger, card.id, referenceToday))
     const current = safe(calculateInvoiceSummary(ledger, card.id, selectedMonth, referenceToday))
-    const debt = summaries.reduce((sum, invoice) => sum + Math.max(0, invoice.remainingCents), 0)
     return {
       ...card,
       currentInvoice: {
@@ -82,9 +77,9 @@ export function buildLedgerDashboardReadModel(
         remainingCents: Math.max(0,current.remainingCents),
         status: current.paymentStatus === 'paid' ? 'paid' : current.paymentStatus === 'partial' ? 'partial' : current.totalCents === 0 ? 'empty' : 'open',
       },
-      totalDebtCents: debt,
-      availableLimitCents: card.limitCents - debt,
-      utilizationPct: card.limitCents > 0 ? Math.min(100,Math.max(0,Math.round(debt/card.limitCents*100))) : 0,
+      totalDebtCents: debt.totalDebtCents,
+      availableLimitCents: debt.availableLimitCents,
+      utilizationPct: debt.utilizationPct,
     }
   })
   const monthCommitments: DashboardCommitmentItem[] = []
