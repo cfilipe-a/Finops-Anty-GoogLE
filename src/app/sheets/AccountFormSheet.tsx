@@ -6,13 +6,10 @@ import { Button } from '../../components/ui/Button'
 import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import type { ComputedCard } from '../../core/v01FinanceEngine'
-import type {
-  AccountRecord,
-  AccountSubtype,
-  BenefitType,
-  CreditCardRecord,
-} from '../../core/v01Types'
+import type { Account, AccountSubtype, BenefitType, CreditCard } from '../../core/finance'
+import type { CreateAccountInput, CreateCreditCardInput } from '../../core/finance'
+import type { AccountListItem } from '../../application/queries/buildAccountsReadModel'
+import type { DashboardCardItem } from '../../application/queries/buildLedgerDashboardReadModel'
 import { formatBRL } from '../../utils/formatCurrency'
 
 export type AccountEntityKind = 'checking' | 'vault' | 'card' | 'benefit'
@@ -20,15 +17,15 @@ export type AccountEntityKind = 'checking' | 'vault' | 'card' | 'benefit'
 interface AccountFormSheetProps {
   open: boolean
   initialKind: AccountEntityKind
-  editingAccount?: AccountRecord | null
-  editingCard?: CreditCardRecord | null
+  editingAccount?: Account | null
+  editingCard?: CreditCard | null
   defaultDate: string
   onClose: () => void
   onSaveAccount: (
-    account: Omit<AccountRecord, 'id'>,
+    account: CreateAccountInput,
     editingId?: string,
   ) => void
-  onSaveCard: (card: Omit<CreditCardRecord, 'id'>, editingId?: string) => void
+  onSaveCard: (card: CreateCreditCardInput, editingId?: string) => void
   onDeleteAccount?: (accountId: string) => void
   onDeleteCard?: (cardId: string) => void
 }
@@ -55,7 +52,7 @@ export function AccountFormSheet({
   const resolvedInitialKind: AccountEntityKind = editingCard
     ? 'card'
     : editingAccount
-      ? editingAccount.group
+      ? editingAccount.group === 'operational' ? 'checking' : editingAccount.group
       : initialKind
 
   const [kind, setKind] = useState<AccountEntityKind>(resolvedInitialKind)
@@ -167,10 +164,11 @@ export function AccountFormSheet({
             : kind === 'benefit'
               ? `Cartão ${benefitType} · Saldo isolado`
               : 'Conta pessoal'),
-        group: kind,
+        group: kind === 'checking' ? 'operational' : kind,
         subtype: finalSubtype,
         initialBalanceCents: signedInitial,
         referenceDate: editingAccount?.referenceDate ?? defaultDate,
+        excludedFromAvailability: kind !== 'checking',
         benefitType: kind === 'benefit' ? benefitType : undefined,
         benefitRules,
       },
@@ -445,8 +443,8 @@ export function AccountFormSheet({
 }
 
 interface PayInvoiceSheetProps {
-  card: ComputedCard | null
-  accounts: readonly AccountRecord[]
+  card: DashboardCardItem | null
+  accounts: readonly AccountListItem[]
   defaultDate: string
   onClose: () => void
   onPayInvoice: (

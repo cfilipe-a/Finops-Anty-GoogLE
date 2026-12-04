@@ -11,8 +11,6 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { PrototypeNotice } from '../../components/ui/PrototypeNotice'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import type { CommitmentView } from '../../core/v01FinanceEngine'
-import type { WorkspaceMode } from '../../core/v01Types'
 import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 import type {
   ActiveSheetId,
@@ -20,6 +18,22 @@ import type {
   ThemeMode,
   ViewportMode,
 } from '../navigation'
+
+type WorkspaceMode = 'demo' | 'user'
+
+interface GlobalCommitmentItem {
+  readonly id: string
+  readonly sourceId: string
+  readonly sourceType: 'expense' | 'invoice' | 'recurrence'
+  readonly title: string
+  readonly subtitle: string
+  readonly date: string
+  readonly amountCents: number
+  readonly remainingCents: number
+  readonly isPartial: boolean
+  readonly isOverdue: boolean
+  readonly isUrgent: boolean
+}
 
 interface GlobalSheetsProps {
   activeSheet: ActiveSheetId
@@ -29,7 +43,7 @@ interface GlobalSheetsProps {
   workspaceMode: WorkspaceMode
   privacyHidden: boolean
   reducedEffects: boolean
-  commitments: readonly CommitmentView[]
+  commitments: readonly GlobalCommitmentItem[]
   onClose: () => void
   onChangeThemeMode: (mode: ThemeMode) => void
   onChangeViewportMode: (mode: ViewportMode) => void
@@ -37,7 +51,7 @@ interface GlobalSheetsProps {
   onResetSession: () => void
   onTogglePrivacy: () => void
   onToggleReducedEffects: () => void
-  onSelectCommitment?: (commitment: CommitmentView) => void
+  onSelectCommitment?: (commitment: GlobalCommitmentItem) => void
 }
 
 const THEME_OPTIONS = [

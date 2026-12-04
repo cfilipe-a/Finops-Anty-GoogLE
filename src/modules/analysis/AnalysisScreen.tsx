@@ -9,17 +9,25 @@ import {
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import type { FinancialSummary } from '../../core/v01FinanceEngine'
-import { formatMonthFull } from '../../core/v01FinanceEngine'
-import { CATEGORY_LABELS } from '../../core/v01Types'
 import { formatBRL } from '../../utils/formatCurrency'
+import type { AnalysisReadModel } from '../../application/queries/buildAnalysisReadModel'
+
+const CATEGORY_LABELS: Record<string, string> = {
+  housing: 'Moradia', food: 'Alimentação', transport: 'Transporte',
+  health: 'Saúde', subscriptions: 'Assinaturas', leisure: 'Lazer',
+  work: 'Trabalho', other: 'Outros',
+}
+const formatMonthFull = (month: string) => {
+  const [year, value] = month.split('-').map(Number)
+  return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, value - 1, 1)))
+}
 
 interface AnalysisScreenProps {
   selectedMonth: string
   canGoPrevMonth: boolean
   canGoNextMonth: boolean
   privacyHidden: boolean
-  summary: FinancialSummary
+  readModel: AnalysisReadModel
   onPrevMonth: () => void
   onNextMonth: () => void
   onNotifyPdfPreview: () => void
@@ -35,11 +43,12 @@ export function AnalysisScreen({
   canGoPrevMonth,
   canGoNextMonth,
   privacyHidden,
-  summary,
+  readModel,
   onPrevMonth,
   onNextMonth,
   onNotifyPdfPreview,
 }: AnalysisScreenProps) {
+  const { summary } = readModel
   const [view, setView] = useState<AnalysisView>('categories')
 
   const hasExpenses = summary.categoryBreakdown.length > 0
@@ -193,7 +202,7 @@ export function AnalysisScreen({
                   <div key={item.category} className="inset-row">
                     <div className="inset-row__center">
                       <span className="inset-row__title">
-                        {CATEGORY_LABELS[item.category]}
+                        {CATEGORY_LABELS[item.category] ?? item.category}
                       </span>
                       <progress
                         className="native-progress"

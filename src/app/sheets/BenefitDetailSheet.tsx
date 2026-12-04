@@ -11,36 +11,41 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
-import type { ComputedAccount } from '../../core/v01FinanceEngine'
-import type {
-  AccountRecord,
-  CategoryKey,
-  TransactionRecord,
-} from '../../core/v01Types'
-import { CATEGORY_LABELS, EXPENSE_CATEGORIES } from '../../core/v01Types'
+import type { BenefitActivityItem } from '../../application/queries/projectBenefitActivity'
+import type { Account } from '../../core/finance'
 import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 
+type BenefitExpenseCategory = 'housing' | 'food' | 'transport' | 'health' | 'subscriptions' | 'leisure' | 'other'
+const BENEFIT_EXPENSE_CATEGORIES: readonly { value: BenefitExpenseCategory; label: string }[] = [
+  { value: 'housing', label: 'Moradia' }, { value: 'food', label: 'Alimentação' },
+  { value: 'transport', label: 'Transporte' }, { value: 'health', label: 'Saúde' },
+  { value: 'subscriptions', label: 'Assinaturas' }, { value: 'leisure', label: 'Lazer' },
+  { value: 'other', label: 'Outros' },
+]
+
 interface BenefitDetailSheetProps {
-  benefit: ComputedAccount | null
-  transactions: readonly TransactionRecord[]
+  benefit: Account | null
+  currentBalanceCents: number
+  benefitActivity: readonly BenefitActivityItem[]
   privacyHidden: boolean
   defaultDate: string
   onClose: () => void
-  onEditBenefit: (benefit: AccountRecord) => void
-  onSelectTransaction: (tx: TransactionRecord) => void
+  onEditBenefit: (benefit: Account) => void
+  onSelectTransaction: (expenseId: string) => void
   onRegisterBenefitMovement: (payload: {
     benefitId: string
     operation: 'credit' | 'usage'
     title: string
     amountCents: number
     date: string
-    category: CategoryKey
+    category: BenefitExpenseCategory
   }) => void
 }
 
 export function BenefitDetailSheet({
   benefit,
-  transactions,
+  currentBalanceCents,
+  benefitActivity,
   privacyHidden,
   defaultDate,
   onClose,
@@ -54,9 +59,7 @@ export function BenefitDetailSheet({
   const [amountCents, setAmountCents] = useState(0)
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(defaultDate)
-  const [category, setCategory] = useState<
-    Exclude<CategoryKey, 'work' | 'transfer' | 'invoice_payment'>
-  >(() => (benefit?.benefitType === 'VT' ? 'transport' : 'food'))
+  const [category, setCategory] = useState<BenefitExpenseCategory>(() => (benefit?.benefitType === 'VT' ? 'transport' : 'food'))
   const [error, setError] = useState('')
 
   if (!benefit) {
@@ -66,37 +69,14 @@ export function BenefitDetailSheet({
   const benefitType = benefit.benefitType ?? 'VA'
   const rules = benefit.benefitRules
 
-  // Filter individual history strictly for this benefit
-  const history = [...transactions]
-    .filter(
-      (tx) =>
-        tx.accountId === benefit.id ||
-        tx.destinationAccountId === benefit.id ||
-        tx.payments.some((p) => p.accountId === benefit.id),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date))
+  const history = benefitActivity
 
   const totalCreditsCents = history
-    .filter((tx) => tx.kind === 'income')
-    .reduce(
-      (sum, tx) =>
-        sum +
-        tx.payments
-          .filter((p) => p.accountId === benefit.id)
-          .reduce((s, p) => s + p.amountCents, 0),
-      0,
-    )
-
+    .filter(item => item.kind === 'credit')
+    .reduce((sum,item) => sum + Math.abs(item.amountCents),0)
   const totalUsageCents = history
-    .filter((tx) => tx.kind === 'expense')
-    .reduce(
-      (sum, tx) =>
-        sum +
-        tx.payments
-          .filter((p) => p.accountId === benefit.id)
-          .reduce((s, p) => s + p.amountCents, 0),
-      0,
-    )
+    .filter(item => item.kind === 'usage')
+    .reduce((sum,item) => sum + Math.abs(item.amountCents),0)
 
   const openForm = (op: 'credit' | 'usage') => {
     setActiveOperation(op)
@@ -125,7 +105,7 @@ export function BenefitDetailSheet({
           : `Utilização ${benefitType}`),
       amountCents,
       date,
-      category: activeOperation === 'credit' ? 'work' : category,
+      category,
     })
     setActiveOperation(null)
     setAmountCents(0)
@@ -171,7 +151,7 @@ export function BenefitDetailSheet({
         <div>
           <span className="inset-row__sub">Saldo disponível para uso</span>
           <div id="benefit-detail-balance" className="projection-headline-val">
-            {formatBRL(benefit.currentBalanceCents, privacyHidden)}
+            {formatBRL(currentBalanceCents, privacyHidden)}
           </div>
         </div>
 
@@ -282,16 +262,10 @@ export function BenefitDetailSheet({
                 value={category}
                 onChange={(event) =>
                   setCategory(
-                    event.target.value as Exclude<
-                      CategoryKey,
-                      'work' | 'transfer' | 'invoice_payment'
-                    >,
+                    event.target.value as BenefitExpenseCategory,
                   )
                 }
-                options={EXPENSE_CATEGORIES.map((c) => ({
-                  value: c,
-                  label: CATEGORY_LABELS[c],
-                }))}
+                options={BENEFIT_EXPENSE_CATEGORIES}
               />
             ) : null}
           </div>
@@ -332,38 +306,32 @@ export function BenefitDetailSheet({
           </p>
         ) : (
           <div className="inset-group">
-            {history.map((tx) => {
-              const isCredit = tx.kind === 'income'
+            {history.map((item) => {
+              const isCredit = item.kind === 'credit'
+              const isPositive = isCredit || (item.kind === 'adjustment' && item.amountCents > 0)
+              const sign = item.kind === 'usage' || item.kind === 'expiration' || item.amountCents < 0 ? '-' : '+'
               return (
                 <button
-                  key={tx.id}
+                  key={item.id}
                   type="button"
                   className="inset-row"
+                  disabled={!item.relatedExpenseId}
                   onClick={() => {
+                    if (!item.relatedExpenseId) return
                     onClose()
-                    onSelectTransaction(tx)
+                    onSelectTransaction(item.relatedExpenseId)
                   }}
                 >
-                  <span
-                    className={`inset-row__icon ${isCredit ? 'inset-row__icon--income' : ''}`.trim()}
-                  >
-                    {isCredit ? (
-                      <ArrowDownLeft size={16} aria-hidden="true" />
-                    ) : (
-                      <ArrowUpRight size={16} aria-hidden="true" />
-                    )}
+                  <span className={`inset-row__icon ${isPositive ? 'inset-row__icon--income' : ''}`.trim()}>
+                    {isPositive ? <ArrowDownLeft size={16} aria-hidden="true" /> : <ArrowUpRight size={16} aria-hidden="true" />}
                   </span>
                   <div className="inset-row__center">
-                    <span className="inset-row__title">{tx.title}</span>
-                    <span className="inset-row__sub">
-                      {`${formatShortDatePtBR(tx.date)} · ${CATEGORY_LABELS[tx.category]}`}
-                    </span>
+                    <span className="inset-row__title">{item.description}</span>
+                    <span className="inset-row__sub">{formatShortDatePtBR(item.date)} · {item.kind === 'credit' ? 'Crédito' : item.kind === 'usage' ? 'Utilização' : item.kind === 'expiration' ? 'Expiração' : 'Ajuste'}</span>
                   </div>
                   <div className="inset-row__right">
-                    <span
-                      className={`inset-row__amount ${isCredit ? 'inset-row__amount--positive' : ''}`.trim()}
-                    >
-                      {`${isCredit ? '+' : '-'}${formatBRL(tx.amountCents, privacyHidden)}`}
+                    <span className={`inset-row__amount ${isPositive ? 'inset-row__amount--positive' : ''}`.trim()}>
+                      {`${sign}${formatBRL(Math.abs(item.amountCents), privacyHidden)}`}
                     </span>
                   </div>
                 </button>

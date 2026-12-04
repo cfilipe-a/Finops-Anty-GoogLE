@@ -29,6 +29,7 @@ export interface UpdateOrganizationalReserveInput {
   readonly reserveId: string
   readonly name?: string
   readonly amountCents?: number
+  readonly accountId?: string
   readonly notes?: string | null
   readonly reason?: string
 }
@@ -175,6 +176,15 @@ export function updateOrganizationalReserve(
   if (!activeAcc.ok) return opErr(activeAcc.errors)
 
   const errors: DomainError[] = []
+  const nextAccount = input.accountId === undefined
+    ? account
+    : state.accounts.find(item => item.id === input.accountId)
+  if (!nextAccount) {
+    errors.push(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Conta de destino da reserva não encontrada.', { field: 'accountId', entityType: 'reserve', entityId: existing.id }))
+  } else {
+    const reserveAccountCheck = validateReserveAccount(nextAccount)
+    if (!reserveAccountCheck.ok) errors.push(...reserveAccountCheck.errors)
+  }
 
   const nextName =
     input.name !== undefined ? input.name.trim() : existing.name
@@ -213,6 +223,7 @@ export function updateOrganizationalReserve(
     ...existing,
     name: nextName,
     amountCents: nextAmount,
+    accountId: nextAccount?.id ?? existing.accountId,
     notes: nextNotes,
     updatedAt: ctx.nowIso,
   }
@@ -235,10 +246,12 @@ export function updateOrganizationalReserve(
     before: {
       name: existing.name,
       amountCents: existing.amountCents,
+      accountId: existing.accountId,
     },
     after: {
       name: updated.name,
       amountCents: updated.amountCents,
+      accountId: updated.accountId,
     },
     reason: input.reason?.trim() || undefined,
     relatedEntityId: updated.accountId,

@@ -57,7 +57,7 @@ export function updateGoal(state: FinanceLedgerState, input: UpdateGoalInput, ct
   const ev = event(ctx, 'goal', current.id, updated.status === 'completed' && current.status !== 'completed' ? 'goal_completed' : 'updated', ctx.referenceToday, 'Meta atualizada: ' + updated.name + '.')
   return finish({ ...state, goals: state.goals.map(item => item.id === current.id ? updated : item), historyEvents: [...state.historyEvents, ev] }, updated, ev)
 }
-export interface SaveMonthlyBudgetInput { readonly categoryId: string; readonly month: string; readonly limitCents: number }
+export interface SaveMonthlyBudgetInput { readonly categoryId: string; readonly month: string; readonly limitCents: number; readonly budgetId?: string }
 export function saveMonthlyBudget(state: FinanceLedgerState, input: SaveMonthlyBudgetInput, ctx: OperationContext): LedgerOperationOutcome<MonthlyBudget> {
   const ctxError = contextError(ctx); if (ctxError) return opErr(ctxError)
   const categoryId = input.categoryId.trim()
@@ -68,9 +68,36 @@ export function saveMonthlyBudget(state: FinanceLedgerState, input: SaveMonthlyB
   if (!month.ok) errors.push(...month.errors)
   if (!limit.ok) errors.push(...limit.errors)
   if (!month.ok || !limit.ok || errors.length) return opErr(errors)
-  const existing = state.budgets.find(item => item.categoryId === categoryId && item.month === month.value)
-  const budget: MonthlyBudget = existing ? { ...existing, limitCents: limit.value, updatedAt: ctx.nowIso } : { id: ctx.generateId('bud'), userId: ctx.actorId, categoryId, month: month.value, limitCents: limit.value, createdAt: ctx.nowIso, updatedAt: ctx.nowIso }
+  const existing = input.budgetId
+    ? state.budgets.find(item => item.id === input.budgetId)
+    : state.budgets.find(item => item.categoryId === categoryId && item.month === month.value)
+  if (input.budgetId && !existing) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Orçamento não encontrado para atualização.', { entityType: 'budget', entityId: input.budgetId }))
+  const duplicate = state.budgets.find(item => item.categoryId === categoryId && item.month === month.value && item.id !== existing?.id)
+  if (duplicate) return opErr(domainError('BUDGET_DUPLICATE_CATEGORY_MONTH', 'Já existe um orçamento para esta categoria e mês.', { entityType: 'budget', entityId: duplicate.id }))
+  const budget: MonthlyBudget = existing
+    ? { ...existing, categoryId, month: month.value, limitCents: limit.value, updatedAt: ctx.nowIso }
+    : { id: ctx.generateId('bud'), userId: ctx.actorId, categoryId, month: month.value, limitCents: limit.value, createdAt: ctx.nowIso, updatedAt: ctx.nowIso }
   const ev = event(ctx, 'budget', budget.id, existing ? 'updated' : 'created', ctx.referenceToday, 'Orçamento ' + (existing ? 'atualizado' : 'criado') + ' para ' + categoryId + ' em ' + month.value + '.')
   const budgets = existing ? state.budgets.map(item => item.id === existing.id ? budget : item) : [...state.budgets, budget]
   return finish({ ...state, budgets, historyEvents: [...state.historyEvents, ev] }, budget, ev)
+}
+
+
+export interface RemoveMonthlyBudgetInput {
+  readonly budgetId: string
+  readonly reason?: string
+}
+
+/** Removes a planning limit (not a financial transaction) and records the action in history. */
+export function removeMonthlyBudget(
+  state: FinanceLedgerState,
+  input: RemoveMonthlyBudgetInput,
+  ctx: OperationContext,
+): LedgerOperationOutcome<MonthlyBudget> {
+  const ctxError = contextError(ctx)
+  if (ctxError) return opErr(ctxError)
+  const current = state.budgets.find(item => item.id === input.budgetId)
+  if (!current) return opErr(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Orçamento não encontrado.', { entityType: 'budget', entityId: input.budgetId }))
+  const ev = event(ctx, 'budget', current.id, 'archived', ctx.referenceToday, `Orçamento de ${current.month} removido do planejamento.`)
+  return finish({ ...state, budgets: state.budgets.filter(item => item.id !== current.id), historyEvents: [...state.historyEvents, ev] }, current, ev)
 }

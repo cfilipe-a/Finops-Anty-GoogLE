@@ -5,6 +5,7 @@ import type {
   ResolvedTheme,
   ThemeMode,
   ViewportMode,
+  WorkspaceMode,
 } from './app/navigation'
 import type { AccountEntityKind } from './app/sheets/AccountFormSheet'
 import { AccountFormSheet, PayInvoiceSheet } from './app/sheets/AccountFormSheet'
@@ -19,43 +20,53 @@ import { PlanningFormSheet } from './app/sheets/PlanningFormSheet'
 import { TransactionDetailSheet } from './app/sheets/TransactionDetailSheet'
 import { AppShell } from './app/shell/AppShell'
 import { GlobalSheets } from './app/shell/GlobalSheets'
+import type { Account, CreditCard } from './core/finance'
+import { createFinanceSessionState, resetFinanceWorkspace, selectFinanceWorkspaceMode, getActiveFinanceLedger } from './application/session/financeSessionState'
+import { createFinanceOperationContext } from './application/session/createFinanceOperationContext'
+import { buildLedgerDashboardReadModel } from './application/queries/buildLedgerDashboardReadModel'
+import { buildAccountsReadModel } from './application/queries/buildAccountsReadModel'
+import { buildTransactionsReadModel } from './application/queries/buildTransactionsReadModel'
+import { buildPlanningReadModel } from './application/queries/buildPlanningReadModel'
+import { buildOverviewReadModel } from './application/queries/buildOverviewReadModel'
+import { buildAnalysisReadModel } from './application/queries/buildAnalysisReadModel'
+import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
-  createDemoWorkspaceState,
-  createEmptyUserWorkspaceState,
-  DEFAULT_SELECTED_MONTH,
-  DEMO_REFERENCE_TODAY,
-} from './core/v01DemoDataset'
-import type {
-  CommitmentView,
-  ComputedAccount,
-  ComputedCard,
-} from './core/v01FinanceEngine'
+  executeFinancialKeypadCommandForSession,
+  cancelFinancialMovementForSession,
+  addFinancialSettlementForSession,
+  type FinancialKeypadCommandInput,
+} from './application/commands/financialKeypadCommands'
 import {
-  addMonths,
-  buildDateInMonth,
-  computeDailyProjectionForMonth,
-  computeFinancialSummary,
-  computeMonthlyProjectionSeries,
-  getMonthFromDate,
-} from './core/v01FinanceEngine'
+  executeAccountCommandForSession,
+  executeCreditCardCommandForSession,
+  executeBenefitCommandForSession,
+  executePlanningCommandForSession,
+} from './application/commands/financeAdministrationCommands'
+import {
+  pauseRecurrence,
+  resumeRecurrence,
+  createExpense,
+  addExpensePayment,
+  type CreateAccountInput,
+  type CreateCreditCardInput,
+} from './core/finance'
+import { buildTransactionDetailReadModel } from './application/queries/buildTransactionDetailReadModel'
 import type {
-  AccountRecord,
-  BudgetRecord,
-  CategoryKey,
-  CreditCardRecord,
-  GoalRecord,
-  OrganizationalReserveRecord,
-  RecurrenceRecord,
-  TransactionRecord,
-  WorkspaceMode,
-  WorkspaceState,
-} from './core/v01Types'
+  CreateGoalInput,
+  CreateOrganizationalReserveInput,
+  CreateRecurrenceInput,
+  Goal,
+  MonthlyBudget,
+  OrganizationalReserve,
+  RecurrenceSeries,
+  SaveMonthlyBudgetInput,
+} from './core/finance'
 import { AccountsScreen } from './modules/accounts/AccountsScreen'
 import { AnalysisScreen } from './modules/analysis/AnalysisScreen'
 import { HomeScreen } from './modules/overview/HomeScreen'
 import { PlanningScreen } from './modules/planning/PlanningScreen'
 import { TransactionsScreen } from './modules/transactions/TransactionsScreen'
-import { CALENDAR_PERIODS, formatBRL } from './utils/formatCurrency'
+import { CALENDAR_PERIODS, DEFAULT_SELECTED_MONTH } from './utils/formatCurrency'
 
 function readSystemPrefersDark(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) {
@@ -63,6 +74,7 @@ function readSystemPrefersDark(): boolean {
   }
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
+
 
 export function App() {
   const nextIdCounterRef = useRef(1)
@@ -72,14 +84,25 @@ export function App() {
     return id
   }
 
-  // Strictly isolated in-memory workspaces (ZERO persistence!)
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('demo')
-  const [demoWorkspace, setDemoWorkspace] = useState<WorkspaceState>(() =>
-    createDemoWorkspaceState(),
+  // Single in-memory source of truth: demo and user ledgers remain isolated.
+  const [financeSession, setFinanceSession] = useState(() =>
+    createFinanceSessionState(),
   )
-  const [userWorkspace, setUserWorkspace] = useState<WorkspaceState>(() =>
-    createEmptyUserWorkspaceState(),
-  )
+  const workspaceMode = financeSession.mode
+  const activeLedger = getActiveFinanceLedger(financeSession)
+  const createOperationContext = () =>
+    createFinanceOperationContext({
+      now: new Date(),
+      generateId: createSessionId,
+    })
+  const commitTransition = (transition: { readonly ok: boolean; readonly state?: typeof financeSession; readonly errors?: readonly { readonly message: string }[] }) => {
+    if (!transition.ok) {
+      setToastMessage(transition.errors?.map(item => item.message).join(' · ') ?? 'Não foi possível concluir a operação.')
+      return false
+    }
+    if (transition.state) setFinanceSession(transition.state)
+    return true
+  }
 
   // Transient UI states
   const [activeArea, setActiveArea] = useState<AreaId>('overview')
@@ -103,16 +126,16 @@ export function App() {
   // Modal / Sheet states
   const [activeSheet, setActiveSheet] = useState<ActiveSheetId>(null)
   const [quickTxKind, setQuickTxKind] = useState<QuickTxEntryKind>('expense')
-  const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null)
+  const [editingTx, setEditingTx] = useState<import('./application/queries/buildTransactionDetailReadModel').TransactionDetailItem | null>(null)
   const [detailTxId, setDetailTxId] = useState<string | null>(null)
 
   const [accountSheetOpen, setAccountSheetOpen] = useState(false)
   const [accountSheetKind, setAccountSheetKind] =
     useState<AccountEntityKind>('checking')
-  const [editingAccount, setEditingAccount] = useState<AccountRecord | null>(
+  const [editingAccount, setEditingAccount] = useState<Account | null>(
     null,
   )
-  const [editingCard, setEditingCard] = useState<CreditCardRecord | null>(null)
+  const [editingCard, setEditingCard] = useState<CreditCard | null>(null)
   const [payingInvoiceCardId, setPayingInvoiceCardId] = useState<string | null>(
     null,
   )
@@ -122,27 +145,18 @@ export function App() {
   const [planningSheetKind, setPlanningSheetKind] =
     useState<PlanningItemKind>('goal')
   const [editingRecurrence, setEditingRecurrence] =
-    useState<RecurrenceRecord | null>(null)
-  const [editingGoal, setEditingGoal] = useState<GoalRecord | null>(null)
+    useState<RecurrenceSeries | null>(null)
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null)
   const [editingReserve, setEditingReserve] =
-    useState<OrganizationalReserveRecord | null>(null)
-  const [editingBudget, setEditingBudget] = useState<BudgetRecord | null>(null)
+    useState<OrganizationalReserve | null>(null)
+  const [editingBudget, setEditingBudget] = useState<MonthlyBudget | null>(null)
 
-  const activeWorkspace =
-    workspaceMode === 'demo' ? demoWorkspace : userWorkspace
-
-  const updateActiveWorkspace = (
-    updater: (prev: WorkspaceState) => WorkspaceState,
-  ) => {
-    if (workspaceMode === 'demo') {
-      setDemoWorkspace(updater)
-    } else {
-      setUserWorkspace(updater)
-    }
-  }
 
   const selectedMonth =
     CALENDAR_PERIODS[monthIndex]?.id ?? DEFAULT_SELECTED_MONTH
+
+  const referenceDate = new Date()
+  const referenceToday = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}-${String(referenceDate.getDate()).padStart(2, '0')}`
 
   const resolvedTheme: ResolvedTheme =
     themeMode === 'auto'
@@ -194,93 +208,60 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [toastMessage])
 
-  // Pure financial calculations derived synchronously from in-memory workspace
-  const summary = useMemo(
-    () =>
-      computeFinancialSummary(
-        activeWorkspace,
-        selectedMonth,
-        DEMO_REFERENCE_TODAY,
-      ),
-    [activeWorkspace, selectedMonth],
+  // All financial totals and projections are calculated by the Finance Core.
+  const dashboard = useMemo(
+    () => buildLedgerDashboardReadModel(activeLedger, selectedMonth, referenceToday),
+    [activeLedger, selectedMonth],
   )
-
-  const projection3m = useMemo(
-    () =>
-      computeMonthlyProjectionSeries(
-        activeWorkspace,
-        selectedMonth,
-        3,
-        DEMO_REFERENCE_TODAY,
-      ),
-    [activeWorkspace, selectedMonth],
+  const summary = dashboard.summary
+  const accountsReadModel = useMemo(
+    () => buildAccountsReadModel(activeLedger, selectedMonth, referenceToday),
+    [activeLedger, selectedMonth],
   )
-
-  const projection6m = useMemo(
-    () =>
-      computeMonthlyProjectionSeries(
-        activeWorkspace,
-        selectedMonth,
-        6,
-        DEMO_REFERENCE_TODAY,
-      ),
-    [activeWorkspace, selectedMonth],
+  const transactionsReadModel = useMemo(
+    () => buildTransactionsReadModel(activeLedger, referenceToday, selectedMonth),
+    [activeLedger, selectedMonth],
   )
-
-  const projection12m = useMemo(
-    () =>
-      computeMonthlyProjectionSeries(
-        activeWorkspace,
-        selectedMonth,
-        12,
-        DEMO_REFERENCE_TODAY,
-      ),
-    [activeWorkspace, selectedMonth],
+  const planningReadModel = useMemo(
+    () => buildPlanningReadModel(activeLedger, selectedMonth, referenceToday),
+    [activeLedger, selectedMonth],
   )
-
-  const dailyProjection = useMemo(
-    () =>
-      computeDailyProjectionForMonth(
-        activeWorkspace,
-        selectedMonth,
-        DEMO_REFERENCE_TODAY,
-      ),
-    [activeWorkspace, selectedMonth],
+  const overviewReadModel = useMemo(
+    () => buildOverviewReadModel(activeLedger, selectedMonth, referenceToday),
+    [activeLedger, selectedMonth],
   )
-
+  const analysisReadModel = useMemo(
+    () => buildAnalysisReadModel(activeLedger, selectedMonth, referenceToday),
+    [activeLedger, selectedMonth],
+  )
   const detailTx = detailTxId
-    ? (activeWorkspace.transactions.find((t) => t.id === detailTxId) ?? null)
+    ? buildTransactionDetailReadModel(activeLedger, detailTxId, referenceToday)
     : null
 
-  const payingInvoiceCard: ComputedCard | null = payingInvoiceCardId
+  const payingInvoiceCard = payingInvoiceCardId
     ? (summary.cards.find((c) => c.id === payingInvoiceCardId) ?? null)
     : null
 
   // --- Workspace Mode & Session Reset ---
   const handleChangeWorkspaceMode = (mode: WorkspaceMode) => {
-    setWorkspaceMode(mode)
+    setFinanceSession(current => selectFinanceWorkspaceMode(current, mode))
     setDetailTxId(null)
     setPayingInvoiceCardId(null)
-    setToastMessage(
-      mode === 'demo'
-        ? 'Exibindo Dados demonstrativos (isolados em memória)'
-        : 'Alternado para Minha sessão (registros próprios temporários)',
-    )
+    setToastMessage(mode === 'demo'
+      ? 'Exibindo dados demonstrativos (isolados em memória)'
+      : 'Minha sessão própria temporária')
   }
 
   const handleResetSession = () => {
+    setFinanceSession(current => resetFinanceWorkspace(current))
     setDetailTxId(null)
     setPayingInvoiceCardId(null)
-    if (workspaceMode === 'demo') {
-      setDemoWorkspace(createDemoWorkspaceState())
-      setToastMessage('Dados demonstrativos restaurados ao estado inicial')
-    } else {
-      setUserWorkspace(createEmptyUserWorkspaceState())
-      setToastMessage('Minha sessão limpa e reiniciada em memória')
-    }
+    setToastMessage(workspaceMode === 'demo'
+      ? 'Dados demonstrativos restaurados'
+      : 'Minha sessão limpa e reiniciada em memória')
   }
 
-  // --- Transaction CRUD & Partial Settlements ---
+  // --- Transaction commands ---
   const openQuickTxWithKind = (kind: QuickTxEntryKind) => {
     setEditingTx(null)
     setQuickTxKind(kind)
@@ -288,190 +269,34 @@ export function App() {
   }
 
   const handleSaveTransaction = (payload: SaveTransactionPayload) => {
-    if (payload.editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        transactions: prev.transactions.map((tx) => {
-          if (tx.id !== payload.editingId) {
-            return tx
-          }
-          let payments = tx.payments
-          if (payload.kind === 'expense' || payload.kind === 'income') {
-            if (payload.settlementMode === 'pending') {
-              payments = []
-            } else if (payload.settlementMode === 'settled') {
-              payments = payload.accountId
-                ? [
-                    {
-                      id: createSessionId('pay'),
-                      amountCents: payload.amountCents,
-                      date: payload.date,
-                      accountId: payload.accountId,
-                    },
-                  ]
-                : []
-            } else if (payload.settlementMode === 'partial') {
-              payments = payload.accountId
-                ? [
-                    {
-                      id: createSessionId('pay'),
-                      amountCents: payload.partialCents,
-                      date: payload.date,
-                      accountId: payload.accountId,
-                    },
-                  ]
-                : []
-            }
-          } else {
-            payments = []
-          }
-
-          return {
-            ...tx,
-            kind: payload.kind,
-            title: payload.title,
-            amountCents: payload.amountCents,
-            date: payload.date,
-            category: payload.category,
-            accountId: payload.accountId,
-            destinationAccountId: payload.destinationAccountId,
-            cardId: payload.cardId,
-            invoiceMonth:
-              payload.kind === 'card'
-                ? getMonthFromDate(payload.date)
-                : undefined,
-            payments,
-          }
-        }),
-      }))
-      setToastMessage(`"${payload.title}" atualizado na sessão`)
-      return
+    const command: FinancialKeypadCommandInput = {
+      ...payload,
+      installments: payload.installments ?? 1,
+      settlementMode: payload.settlementMode ?? 'pending',
+      partialCents: payload.partialCents ?? 0,
     }
-
-    // Creating new transaction(s)
-    if (payload.kind === 'card' && payload.installments > 1) {
-      const groupId = createSessionId('inst-grp')
-      const baseInstallment = Math.floor(
-        payload.amountCents / payload.installments,
-      )
-      const remainder = payload.amountCents - baseInstallment * payload.installments
-      const startMonth = getMonthFromDate(payload.date)
-      const eventDay = Number(payload.date.slice(8, 10)) || 1
-
-      const created: TransactionRecord[] = Array.from(
-        { length: payload.installments },
-        (_, idx) => {
-          const month = addMonths(startMonth, idx)
-          const amountCents =
-            idx === 0 ? baseInstallment + remainder : baseInstallment
-          return {
-            id: createSessionId('tx'),
-            kind: 'card',
-            title: payload.title,
-            amountCents,
-            date: buildDateInMonth(month, eventDay),
-            category: payload.category,
-            cardId: payload.cardId,
-            invoiceMonth: month,
-            installmentLabel: `${idx + 1}/${payload.installments}`,
-            installmentGroupId: groupId,
-            payments: [],
-          }
-        },
-      )
-
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        transactions: [...created, ...prev.transactions],
-      }))
-      setToastMessage(
-        `${payload.title} (${payload.installments}x) lançado na fatura`,
-      )
-      return
-    }
-
-    const payments =
-      (payload.kind === 'expense' || payload.kind === 'income') &&
-      payload.accountId &&
-      payload.settlementMode !== 'pending'
-        ? [
-            {
-              id: createSessionId('pay'),
-              amountCents:
-                payload.settlementMode === 'partial'
-                  ? payload.partialCents
-                  : payload.amountCents,
-              date: payload.date,
-              accountId: payload.accountId,
-            },
-          ]
-        : []
-
-    const newTx: TransactionRecord = {
-      id: createSessionId('tx'),
-      kind: payload.kind,
-      title: payload.title,
-      amountCents: payload.amountCents,
-      date: payload.date,
-      category: payload.category,
-      accountId: payload.accountId,
-      destinationAccountId: payload.destinationAccountId,
-      cardId: payload.cardId,
-      invoiceMonth:
-        payload.kind === 'card' ? getMonthFromDate(payload.date) : undefined,
-      payments,
-    }
-
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      transactions: [newTx, ...prev.transactions],
-    }))
-    setToastMessage(
-      `"${newTx.title}" (${formatBRL(newTx.amountCents)}) registrado na sessão`,
+    const transition = executeFinancialKeypadCommandForSession(
+      financeSession, command, createOperationContext(),
     )
+    if (commitTransition(transition)) {
+      setToastMessage(`"${payload.title}" enviado ao Finance Core`)
+    }
   }
 
   const handleDeleteTransaction = (txId: string) => {
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      transactions: prev.transactions.filter((t) => t.id !== txId),
-    }))
-    setDetailTxId(null)
-    setToastMessage('Movimentação removida da sessão')
+    const transition = cancelFinancialMovementForSession(financeSession, txId, createOperationContext())
+    if (commitTransition(transition)) {
+      setDetailTxId(null)
+      setToastMessage('Movimentação cancelada; histórico preservado')
+    }
   }
 
-  const handleAddSettlement = (
-    txId: string,
-    amountCents: number,
-    accountId: string,
-    date: string,
-  ) => {
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      transactions: prev.transactions.map((tx) => {
-        if (tx.id !== txId) {
-          return tx
-        }
-        return {
-          ...tx,
-          payments: [
-            ...tx.payments,
-            {
-              id: createSessionId('pay'),
-              amountCents,
-              date,
-              accountId,
-            },
-          ],
-        }
-      }),
-    }))
-    setToastMessage(
-      `Lançamento de ${formatBRL(amountCents)} vinculado com sucesso`,
-    )
+  const handleAddSettlement = (txId: string, amountCents: number, accountId: string, date: string) => {
+    const transition = addFinancialSettlementForSession(financeSession, txId, amountCents, accountId, date, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Liquidação registrada no histórico')
   }
 
-  // --- Accounts & Cards CRUD + Invoice Payment ---
+  // --- Accounts, cards and invoices ---
   const handleOpenNewAccountEntity = (kind: AccountEntityKind) => {
     setEditingAccount(null)
     setEditingCard(null)
@@ -479,225 +304,248 @@ export function App() {
     setAccountSheetOpen(true)
   }
 
-  const handleSaveAccount = (
-    data: Omit<AccountRecord, 'id'>,
-    editingId?: string,
-  ) => {
-    if (editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        accounts: prev.accounts.map((a) =>
-          a.id === editingId ? { ...data, id: editingId } : a,
-        ),
-      }))
-      setToastMessage(`Conta "${data.name}" atualizada`)
-    } else {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        accounts: [...prev.accounts, { ...data, id: createSessionId('acc') }],
-      }))
-      setToastMessage(`Conta "${data.name}" adicionada à sessão`)
+  const handleSaveAccount = (data: CreateAccountInput, editingId?: string) => {
+    const existingAccount = editingId
+      ? activeLedger.accounts.find(item => item.id === editingId)
+      : undefined
+    if (existingAccount && existingAccount.initialBalanceCents !== data.initialBalanceCents) {
+      setToastMessage('O saldo inicial é um dado histórico e não pode ser sobrescrito pelo formulário. Use um ajuste de saldo para corrigir o saldo atual.')
+      return
     }
+    const transition = executeAccountCommandForSession(
+      financeSession,
+      editingId
+        ? {
+            type: 'update',
+            input: {
+              accountId: editingId,
+              name: data.name,
+              subtype: data.subtype,
+              benefitType: data.benefitType,
+              excludedFromAvailability: data.excludedFromAvailability ?? data.group !== 'operational',
+              institution: data.institution,
+              benefitRules: data.benefitRules,
+            },
+          }
+        : { type: 'create', input: data },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Conta "${data.name}" salva no Core`)
   }
 
-  const handleSaveCard = (
-    data: Omit<CreditCardRecord, 'id'>,
-    editingId?: string,
-  ) => {
-    if (editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        cards: prev.cards.map((c) =>
-          c.id === editingId ? { ...data, id: editingId } : c,
-        ),
-      }))
-      setToastMessage(`Cartão "${data.name}" atualizado`)
-    } else {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        cards: [...prev.cards, { ...data, id: createSessionId('card') }],
-      }))
-      setToastMessage(`Cartão "${data.name}" adicionado à sessão`)
-    }
+  const handleSaveCard = (data: CreateCreditCardInput, editingId?: string) => {
+    const transition = executeCreditCardCommandForSession(
+      financeSession,
+      editingId
+        ? {
+            type: 'update',
+            input: {
+              cardId: editingId,
+              name: data.name,
+              last4: data.last4,
+              limitCents: data.limitCents,
+              closingDay: data.closingDay,
+              dueDay: data.dueDay,
+              defaultPaymentAccountId: data.defaultPaymentAccountId,
+            },
+          }
+        : { type: 'create', input: data },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Cartão "${data.name}" cadastrado`)
   }
 
   const handleDeleteAccount = (accountId: string) => {
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      accounts: prev.accounts.filter((a) => a.id !== accountId),
-    }))
-    setToastMessage('Conta removida da sessão')
+    const transition = executeAccountCommandForSession(financeSession, {
+      type: 'archive', input: { accountId, reason: 'Arquivamento solicitado pela interface' },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Conta arquivada; registros históricos preservados')
   }
 
   const handleDeleteCard = (cardId: string) => {
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      cards: prev.cards.filter((c) => c.id !== cardId),
-    }))
-    setToastMessage('Cartão removido da sessão')
+    const transition = executeCreditCardCommandForSession(financeSession, {
+      type: 'archive', input: { cardId, reason: 'Arquivamento solicitado pela interface' },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Cartão arquivado; compras e faturas preservadas')
   }
 
-  const handlePayInvoice = (
-    cardId: string,
-    invoiceMonth: string,
-    accountId: string,
-    amountCents: number,
-    date: string,
-  ) => {
-    const card = activeWorkspace.cards.find((c) => c.id === cardId)
-    const payTx: TransactionRecord = {
-      id: createSessionId('tx'),
-      kind: 'invoice_payment',
-      title: `Pagamento fatura ${card?.name ?? 'Cartão'}`,
-      amountCents,
-      date,
-      category: 'invoice_payment',
-      accountId,
-      cardId,
-      invoiceMonth,
-      payments: [],
-    }
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      transactions: [payTx, ...prev.transactions],
-    }))
-    setToastMessage(
-      `Pagamento de fatura (${formatBRL(amountCents)}) registrado sem duplicar despesa`,
-    )
+  const handlePayInvoice = (cardId: string, invoiceMonth: string, accountId: string, amountCents: number, date: string) => {
+    const transition = executeCreditCardCommandForSession(financeSession, {
+      type: 'pay-invoice',
+      input: {
+        cardId, invoiceMonth, amountCents, paymentDate: date,
+        source: { type: 'account', accountId },
+      },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Pagamento da fatura registrado no Core')
   }
 
-  // --- Planning CRUD (Recurrences, Goals, Reserves, Budgets) ---
+  // --- Planning commands ---
   const resetPlanningEdit = () => {
     setEditingRecurrence(null)
     setEditingGoal(null)
     setEditingReserve(null)
     setEditingBudget(null)
   }
-
   const openNewPlanningItem = (kind: PlanningItemKind) => {
     resetPlanningEdit()
     setPlanningSheetKind(kind)
     setPlanningSheetOpen(true)
   }
 
-  const handleSaveRecurrence = (
-    item: Omit<RecurrenceRecord, 'id'>,
-    editingId?: string,
-  ) => {
-    if (editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        recurrences: prev.recurrences.map((r) =>
-          r.id === editingId ? { ...item, id: editingId } : r,
-        ),
-      }))
-      setToastMessage(`Recorrência "${item.title}" atualizada`)
-    } else {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        recurrences: [
-          ...prev.recurrences,
-          { ...item, id: createSessionId('rec') },
-        ],
-      }))
-      setToastMessage(`Recorrência "${item.title}" adicionada`)
-    }
+  const handleSaveRecurrence = (item: CreateRecurrenceInput, editingId?: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      editingId
+        ? { type: 'update-recurrence', input: { recurrenceId: editingId, ...item } }
+        : { type: 'create-recurrence', input: item },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Recorrência "${item.description}" salva`)
   }
 
   const handleToggleRecurrencePause = (recId: string) => {
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      recurrences: prev.recurrences.map((r) =>
-        r.id === recId ? { ...r, paused: !r.paused } : r,
-      ),
-    }))
-    setToastMessage('Estado da recorrência atualizado na projeção')
+    const current = activeLedger.recurrences.find(item => item.id === recId)
+    if (!current) return
+    const outcome = current.status === 'paused'
+      ? resumeRecurrence(activeLedger, { recurrenceId: recId }, createOperationContext())
+      : pauseRecurrence(activeLedger, { recurrenceId: recId }, createOperationContext())
+    const transition = { ok: outcome.ok, state: outcome.ok
+      ? (workspaceMode === 'demo' ? { ...financeSession, demoLedger: outcome.nextState } : { ...financeSession, userLedger: outcome.nextState })
+      : financeSession, result: outcome.ok ? outcome.result : undefined, errors: outcome.ok ? undefined : outcome.errors }
+    if (commitTransition(transition)) setToastMessage('Estado da recorrência atualizado')
   }
 
-  const handleSaveGoal = (item: Omit<GoalRecord, 'id'>, editingId?: string) => {
-    if (editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        goals: prev.goals.map((g) =>
-          g.id === editingId ? { ...item, id: editingId } : g,
-        ),
-      }))
-      setToastMessage(`Meta "${item.title}" atualizada`)
-    } else {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        goals: [...prev.goals, { ...item, id: createSessionId('goal') }],
-      }))
-      setToastMessage(`Meta "${item.title}" adicionada`)
-    }
+  const handleSaveGoal = (item: CreateGoalInput, editingId?: string) => {
+    const current = editingId
+      ? activeLedger.goals.find(goal => goal.id === editingId)
+      : undefined
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      editingId
+        ? {
+            type: 'update-goal',
+            input: {
+              goalId: editingId,
+              ...item,
+              status: item.reservedCents !== undefined && item.reservedCents >= item.targetCents
+                ? 'completed'
+                : current?.status === 'completed' ? 'active' : current?.status,
+            },
+          }
+        : { type: 'create-goal', input: item },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Meta "${item.name}" salva`)
   }
 
-  const handleSaveReserve = (
-    item: Omit<OrganizationalReserveRecord, 'id'>,
-    editingId?: string,
-  ) => {
-    if (editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        reserves: prev.reserves.map((r) =>
-          r.id === editingId ? { ...item, id: editingId } : r,
-        ),
-      }))
-      setToastMessage(`Reserva "${item.title}" atualizada`)
-    } else {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        reserves: [...prev.reserves, { ...item, id: createSessionId('res') }],
-      }))
-      setToastMessage(`Reserva "${item.title}" criada (deduzida do disponível)`)
-    }
+  const handleSaveReserve = (item: CreateOrganizationalReserveInput, editingId?: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      editingId
+        ? { type: 'update-reserve', input: { reserveId: editingId, ...item } }
+        : { type: 'create-reserve', input: item },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage(`Reserva "${item.name}" salva`)
   }
 
-  const handleSaveBudget = (
-    item: Omit<BudgetRecord, 'id'>,
-    editingId?: string,
-  ) => {
-    if (editingId) {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        budgets: prev.budgets.map((b) =>
-          b.id === editingId ? { ...item, id: editingId } : b,
-        ),
-      }))
-      setToastMessage('Orçamento atualizado')
-    } else {
-      updateActiveWorkspace((prev) => ({
-        ...prev,
-        budgets: [...prev.budgets, { ...item, id: createSessionId('bud') }],
-      }))
-      setToastMessage('Orçamento mensal adicionado')
-    }
+  const handleSaveBudget = (item: SaveMonthlyBudgetInput, editingId?: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      {
+        type: 'save-budget',
+        input: { ...item, budgetId: editingId ?? item.budgetId },
+      },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage('Orçamento salvo')
   }
 
   const handleDeletePlanningItem = (kind: PlanningItemKind, id: string) => {
-    updateActiveWorkspace((prev) => {
-      if (kind === 'recurrence') {
-        return { ...prev, recurrences: prev.recurrences.filter((r) => r.id !== id) }
-      }
-      if (kind === 'goal') {
-        return { ...prev, goals: prev.goals.filter((g) => g.id !== id) }
-      }
-      if (kind === 'reserve') {
-        return { ...prev, reserves: prev.reserves.filter((r) => r.id !== id) }
-      }
-      return { ...prev, budgets: prev.budgets.filter((b) => b.id !== id) }
-    })
-    setToastMessage('Item removido do planejamento')
+    if (kind === 'recurrence') {
+      const outcome = pauseRecurrence(activeLedger, { recurrenceId: id, reason: 'Pausada pela interface' }, createOperationContext())
+      if (outcome.ok) setFinanceSession(current => current.mode === 'demo'
+        ? { ...current, demoLedger: outcome.nextState }
+        : { ...current, userLedger: outcome.nextState })
+      else setToastMessage(outcome.errors.map(item => item.message).join(' · '))
+      return
+    }
+    if (kind === 'goal') {
+      if (!activeLedger.goals.some(item => item.id === id)) return
+      const transition = executePlanningCommandForSession(financeSession, {
+        type: 'update-goal', input: { goalId: id, status: 'archived' },
+      }, createOperationContext())
+      if (commitTransition(transition)) setToastMessage('Meta arquivada')
+      return
+    }
+    if (kind === 'reserve') {
+      const transition = executePlanningCommandForSession(financeSession, {
+        type: 'release-reserve', input: { reserveId: id, reason: 'Liberada pela interface' },
+      }, createOperationContext())
+      if (commitTransition(transition)) setToastMessage('Reserva liberada')
+      return
+    }
+    const transition = executePlanningCommandForSession(financeSession, {
+      type: 'remove-budget', input: { budgetId: id, reason: 'Removido do planejamento pela interface' },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Orçamento removido do planejamento; histórico preservado')
   }
 
+  const handleRegisterBenefitMovement = (payload: {
+    benefitId: string; operation: 'credit' | 'usage'; title: string;
+    amountCents: number; date: string; category: string
+  }) => {
+    if (payload.operation === 'credit') {
+      const transition = executeBenefitCommandForSession(financeSession, {
+        type: 'credit', input: {
+          benefitAccountId: payload.benefitId, amountCents: payload.amountCents,
+          eventDate: payload.date, description: payload.title,
+        },
+      }, createOperationContext())
+      if (commitTransition(transition)) setToastMessage('Crédito registrado no subledger de benefícios')
+      return
+    }
+    const ctx = createOperationContext()
+    const created = createExpense(activeLedger, {
+      description: payload.title, amountCents: payload.amountCents,
+      eventDate: payload.date, dueDate: payload.date, categoryId: payload.category,
+    }, ctx)
+    if (!created.ok) {
+      setToastMessage(created.errors.map(item => item.message).join(' · '))
+      return
+    }
+    const paid = addExpensePayment(created.nextState, {
+      obligationId: created.result.id, amountCents: payload.amountCents,
+      date: payload.date, source: { type: 'account', accountId: payload.benefitId },
+    }, ctx)
+    if (!paid.ok) {
+      setToastMessage(paid.errors.map(item => item.message).join(' · '))
+      return
+    }
+    setFinanceSession(current => current.mode === 'demo'
+      ? { ...current, demoLedger: paid.nextState }
+      : { ...current, userLedger: paid.nextState })
+    setToastMessage('Consumo registrado no subledger de benefícios')
+  }
+
+  const detailBenefit: Account | null = detailBenefitId
+    ? (activeLedger.accounts.find((account) => account.id === detailBenefitId && account.group === 'benefit' && account.status === 'active') ?? null)
+    : null
+  const detailBenefitBalanceCents = detailBenefit
+    ? (accountsReadModel.accounts.find((account) => account.id === detailBenefit.id)?.currentBalanceCents ?? 0)
+    : 0
+
+  const defaultEventDate = referenceToday
+
   // --- Clicking any Commitment opens its real detail/payment sheet ---
-  const handleSelectCommitment = (commitment: CommitmentView) => {
+  const handleSelectCommitment = (commitment: { sourceId: string; sourceType: 'expense' | 'invoice' | 'recurrence' }) => {
     if (commitment.sourceType === 'expense') {
       setDetailTxId(commitment.sourceId)
     } else if (commitment.sourceType === 'invoice') {
       setPayingInvoiceCardId(commitment.sourceId)
     } else {
-      const rec = activeWorkspace.recurrences.find(
+      const rec = activeLedger.recurrences.find(
         (r) => r.id === commitment.sourceId,
       )
       if (rec) {
@@ -709,54 +557,27 @@ export function App() {
     }
   }
 
-  const handleRegisterBenefitMovement = (payload: {
-    benefitId: string
-    operation: 'credit' | 'usage'
-    title: string
-    amountCents: number
-    date: string
-    category: CategoryKey
-  }) => {
-    const newTx: TransactionRecord = {
-      id: createSessionId('tx'),
-      kind: payload.operation === 'credit' ? 'income' : 'expense',
-      title: payload.title,
-      amountCents: payload.amountCents,
-      date: payload.date,
-      category: payload.category,
-      accountId: payload.benefitId,
-      payments: [
-        {
-          id: createSessionId('pay'),
-          amountCents: payload.amountCents,
-          date: payload.date,
-          accountId: payload.benefitId,
-        },
-      ],
+  const handleSelectPlanningCommitment = (commitment: { sourceId: string; sourceType: 'expense' | 'invoice' | 'recurrence' }) => {
+    if (commitment.sourceType === 'expense') {
+      setDetailTxId(commitment.sourceId)
+      return
     }
-
-    updateActiveWorkspace((prev) => ({
-      ...prev,
-      transactions: [newTx, ...prev.transactions],
-    }))
-
-    setToastMessage(
-      payload.operation === 'credit'
-        ? `Crédito de ${formatBRL(payload.amountCents)} registrado no benefício`
-        : `Utilização de ${formatBRL(payload.amountCents)} registrada no benefício`,
-    )
+    if (commitment.sourceType === 'invoice') {
+      setPayingInvoiceCardId(commitment.sourceId)
+      return
+    }
+    const recurrence = activeLedger.recurrences.find(item => item.id === commitment.sourceId)
+    if (!recurrence) {
+      setToastMessage('A edição desta frequência será migrada na etapa 1.7.5.')
+      return
+    }
+    if (recurrence) {
+      resetPlanningEdit()
+      setEditingRecurrence(recurrence)
+      setPlanningSheetKind('recurrence')
+      setPlanningSheetOpen(true)
+    }
   }
-
-  const detailBenefit: ComputedAccount | null = detailBenefitId
-    ? (summary.accounts.find(
-        (a) => a.id === detailBenefitId && a.group === 'benefit',
-      ) ?? null)
-    : null
-
-  const defaultEventDate =
-    selectedMonth === DEFAULT_SELECTED_MONTH
-      ? DEMO_REFERENCE_TODAY
-      : `${selectedMonth}-10`
 
   return (
     <AppShell
@@ -792,8 +613,8 @@ export function App() {
             initialKind={quickTxKind}
             editingTransaction={editingTx}
             defaultDate={defaultEventDate}
-            accounts={activeWorkspace.accounts}
-            cards={activeWorkspace.cards}
+            accounts={activeLedger.accounts}
+            cards={activeLedger.cards}
             onClose={() => {
               setActiveSheet(null)
               setEditingTx(null)
@@ -805,8 +626,8 @@ export function App() {
           <TransactionDetailSheet
             key={detailTx?.id ?? 'closed-detail'}
             transaction={detailTx}
-            accounts={activeWorkspace.accounts}
-            cards={activeWorkspace.cards}
+            accounts={activeLedger.accounts}
+            cards={activeLedger.cards}
             privacyHidden={privacyHidden}
             defaultDate={defaultEventDate}
             onClose={() => setDetailTxId(null)}
@@ -825,17 +646,20 @@ export function App() {
           <BenefitDetailSheet
             key={detailBenefit?.id ?? 'closed-benefit-detail'}
             benefit={detailBenefit}
-            transactions={activeWorkspace.transactions}
+            currentBalanceCents={detailBenefitBalanceCents}
+            benefitActivity={detailBenefitId ? projectBenefitActivity(activeLedger, detailBenefitId) : []}
             privacyHidden={privacyHidden}
             defaultDate={defaultEventDate}
             onClose={() => setDetailBenefitId(null)}
             onEditBenefit={(acc) => {
+              const account = activeLedger.accounts.find((item) => item.id === acc.id)
+              if (!account) return
               setEditingCard(null)
-              setEditingAccount(acc)
+              setEditingAccount(account)
               setAccountSheetKind('benefit')
               setAccountSheetOpen(true)
             }}
-            onSelectTransaction={(tx) => setDetailTxId(tx.id)}
+            onSelectTransaction={(expenseId) => setDetailTxId(expenseId)}
             onRegisterBenefitMovement={handleRegisterBenefitMovement}
           />
 
@@ -865,7 +689,7 @@ export function App() {
           <PayInvoiceSheet
             key={payingInvoiceCard?.id ?? 'closed-pay-inv'}
             card={payingInvoiceCard}
-            accounts={activeWorkspace.accounts}
+            accounts={accountsReadModel.accounts}
             defaultDate={defaultEventDate}
             onClose={() => setPayingInvoiceCardId(null)}
             onPayInvoice={handlePayInvoice}
@@ -876,7 +700,7 @@ export function App() {
             open={planningSheetOpen}
             initialKind={planningSheetKind}
             selectedMonth={selectedMonth}
-            accounts={activeWorkspace.accounts}
+            accounts={activeLedger.accounts}
             editingRecurrence={editingRecurrence}
             editingGoal={editingGoal}
             editingReserve={editingReserve}
@@ -925,8 +749,7 @@ export function App() {
           canGoPrevMonth={monthIndex > 0}
           canGoNextMonth={monthIndex < CALENDAR_PERIODS.length - 1}
           privacyHidden={privacyHidden}
-          summary={summary}
-          projectionSeries={projection3m}
+          readModel={overviewReadModel}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>
@@ -947,10 +770,9 @@ export function App() {
           canGoPrevMonth={monthIndex > 0}
           canGoNextMonth={monthIndex < CALENDAR_PERIODS.length - 1}
           privacyHidden={privacyHidden}
-          transactions={activeWorkspace.transactions}
-          accounts={activeWorkspace.accounts}
-          cards={activeWorkspace.cards}
-          recurrences={activeWorkspace.recurrences}
+          transactions={transactionsReadModel.transactions}
+          recurrences={transactionsReadModel.recurrences}
+          summary={transactionsReadModel.summary}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>
@@ -958,11 +780,13 @@ export function App() {
             )
           }
           onOpenQuickTx={openQuickTxWithKind}
-          onSelectTransaction={(tx) => setDetailTxId(tx.id)}
+          onSelectTransaction={(txId) => setDetailTxId(txId)}
           onOpenNewRecurrence={() => openNewPlanningItem('recurrence')}
-          onEditRecurrence={(rec) => {
+          onEditRecurrence={(recId) => {
+            const nativeRecurrence = activeLedger.recurrences.find((item) => item.id === recId)
+            if (!nativeRecurrence) return
             resetPlanningEdit()
-            setEditingRecurrence(rec)
+            setEditingRecurrence(nativeRecurrence)
             setPlanningSheetKind('recurrence')
             setPlanningSheetOpen(true)
           }}
@@ -974,22 +798,26 @@ export function App() {
         <AccountsScreen
           selectedMonth={selectedMonth}
           privacyHidden={privacyHidden}
-          summary={summary}
+          accounts={accountsReadModel}
           onOpenNewEntity={handleOpenNewAccountEntity}
-          onEditAccount={(acc) => {
+          onEditAccount={(accountId) => {
+            const account = activeLedger.accounts.find((item) => item.id === accountId)
+            if (!account) return
             setEditingCard(null)
-            setEditingAccount(acc)
-            setAccountSheetKind(acc.group)
+            setEditingAccount(account)
+            setAccountSheetKind(account.group === 'operational' ? 'checking' : account.group)
             setAccountSheetOpen(true)
           }}
           onSelectBenefit={(benefitId) => setDetailBenefitId(benefitId)}
-          onEditCard={(card) => {
+          onEditCard={(cardId) => {
+            const card = activeLedger.cards.find((item) => item.id === cardId)
+            if (!card) return
             setEditingAccount(null)
             setEditingCard(card)
             setAccountSheetKind('card')
             setAccountSheetOpen(true)
           }}
-          onPayInvoice={(card) => setPayingInvoiceCardId(card.id)}
+          onPayInvoice={(cardId) => setPayingInvoiceCardId(cardId)}
         />
       ) : null}
 
@@ -997,40 +825,41 @@ export function App() {
         <PlanningScreen
           selectedMonth={selectedMonth}
           privacyHidden={privacyHidden}
-          summary={summary}
-          monthlyProjection3m={projection3m}
-          monthlyProjection6m={projection6m}
-          monthlyProjection12m={projection12m}
-          dailyProjection={dailyProjection}
-          goals={activeWorkspace.goals}
-          reserves={activeWorkspace.reserves}
-          recurrences={activeWorkspace.recurrences}
+          readModel={planningReadModel}
           onOpenNewItem={openNewPlanningItem}
-          onEditGoal={(goal) => {
+          onEditGoal={(goalId) => {
+            const goal = activeLedger.goals.find((item) => item.id === goalId)
+            if (!goal) return
             resetPlanningEdit()
             setEditingGoal(goal)
             setPlanningSheetKind('goal')
             setPlanningSheetOpen(true)
           }}
-          onEditReserve={(reserve) => {
+          onEditReserve={(reserveId) => {
+            const reserve = activeLedger.reserves.find((item) => item.id === reserveId)
+            if (!reserve) return
             resetPlanningEdit()
             setEditingReserve(reserve)
             setPlanningSheetKind('reserve')
             setPlanningSheetOpen(true)
           }}
-          onEditBudget={(budget) => {
+          onEditBudget={(budgetId) => {
+            const budget = activeLedger.budgets.find((item) => item.id === budgetId)
+            if (!budget) return
             resetPlanningEdit()
             setEditingBudget(budget)
             setPlanningSheetKind('budget')
             setPlanningSheetOpen(true)
           }}
-          onEditRecurrence={(rec) => {
+          onEditRecurrence={(recurrenceId) => {
+            const recurrence = activeLedger.recurrences.find((item) => item.id === recurrenceId)
+            if (!recurrence) return
             resetPlanningEdit()
-            setEditingRecurrence(rec)
+            setEditingRecurrence(recurrence)
             setPlanningSheetKind('recurrence')
             setPlanningSheetOpen(true)
           }}
-          onSelectCommitment={handleSelectCommitment}
+          onSelectCommitment={handleSelectPlanningCommitment}
         />
       ) : null}
 
@@ -1040,7 +869,7 @@ export function App() {
           canGoPrevMonth={monthIndex > 0}
           canGoNextMonth={monthIndex < CALENDAR_PERIODS.length - 1}
           privacyHidden={privacyHidden}
-          summary={summary}
+          readModel={analysisReadModel}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>

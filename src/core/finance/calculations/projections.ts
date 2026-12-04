@@ -34,6 +34,10 @@ export function computeUnifiedProjection(state: FinanceLedgerState, fromDate: st
   }
   for (const expense of state.expenses) {
     if (expense.lifecycleStatus !== 'active') continue
+    const expectedAccount = expense.expectedAccountId
+      ? state.accounts.find(item => item.id === expense.expectedAccountId)
+      : undefined
+    if (expectedAccount?.group === 'benefit') continue
     const settled = sumActive(expense.payments); if (!settled.ok) return err(settled.errors)
     const due = expense.dueDate ?? expense.eventDate
     const outstanding = remaining(expense.amountCents, settled.value); if (!outstanding.ok) return err(outstanding.errors)

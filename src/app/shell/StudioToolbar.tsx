@@ -1,6 +1,5 @@
 import { Database, Monitor, Moon, RotateCcw, Smartphone, Sun, User } from 'lucide-react'
-import type { WorkspaceMode } from '../../core/v01Types'
-import type { ResolvedTheme, ThemeMode, ViewportMode } from '../navigation'
+import type { ResolvedTheme, ThemeMode, ViewportMode, WorkspaceMode } from '../navigation'
 
 interface StudioToolbarProps {
   viewportMode: ViewportMode

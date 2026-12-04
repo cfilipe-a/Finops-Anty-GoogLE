@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest'
+import { validateLedgerIntegrity } from '../core/finance'
+import {
+  applyFinanceOperation,
+  createFinanceSessionState,
+  getActiveFinanceLedger,
+  resetFinanceWorkspace,
+  selectFinanceWorkspaceMode,
+} from '../application/session/financeSessionState'
+
+describe('FinanceSessionState', () => {
+  it('initializes an isolated demo ledger and a genuinely empty user ledger', () => {
+    const state = createFinanceSessionState()
+    expect(state.mode).toBe('demo')
+    expect(state.demoLedger.accounts.length).toBeGreaterThan(0)
+    expect(validateLedgerIntegrity(state.demoLedger)).toMatchObject({ ok: true })
+    expect(state.userLedger).toEqual({
+      schemaVersion: 1,
+      accounts: [],
+      benefitEntries: [],
+      benefitCycleClosures: [],
+      expenses: [],
+      incomes: [],
+      transfers: [],
+      cards: [],
+      cardPurchases: [],
+      cardInstallments: [],
+      cardInvoices: [],
+      invoicePayments: [],
+      cardAdjustments: [],
+      recurrences: [],
+      recurrenceOccurrences: [],
+      goals: [],
+      reserves: [],
+      budgets: [],
+      refunds: [],
+      balanceAdjustments: [],
+      reversals: [],
+      compensations: [],
+      loans: [],
+      historyEvents: [],
+    })
+  })
+
+  it('switches workspace without copying or mixing financial records', () => {
+    const demo = createFinanceSessionState()
+    const user = selectFinanceWorkspaceMode(demo, 'user')
+    expect(getActiveFinanceLedger(user)).toBe(user.userLedger)
+    expect(user.userLedger.accounts).toHaveLength(0)
+    expect(user.demoLedger).toBe(demo.demoLedger)
+    const backToDemo = selectFinanceWorkspaceMode(user, 'demo')
+    expect(getActiveFinanceLedger(backToDemo)).toBe(demo.demoLedger)
+  })
+
+  it('resets only the active workspace', () => {
+    const initial = createFinanceSessionState()
+    const userMode = selectFinanceWorkspaceMode(initial, 'user')
+    const resetUser = resetFinanceWorkspace(userMode)
+    expect(resetUser.userLedger.accounts).toHaveLength(0)
+    expect(resetUser.demoLedger).toBe(initial.demoLedger)
+    const resetDemo = resetFinanceWorkspace(initial)
+    expect(resetDemo.userLedger).toBe(initial.userLedger)
+    expect(resetDemo.demoLedger).not.toBe(initial.demoLedger)
+  })
+
+  it('returns the original session state unchanged when a Core operation fails', () => {
+    const state = createFinanceSessionState()
+    const failed = applyFinanceOperation(state, {
+      ok: false,
+      errors: [{ code: 'ENTITY_REFERENCE_NOT_FOUND', message: 'missing' }],
+    } as import('../core/finance').LedgerOperationOutcome<void>)
+    expect(failed.ok).toBe(false)
+    expect(failed.state).toBe(state)
+  })
+
+  it('commits a successful operation only to the active ledger', () => {
+    const state = createFinanceSessionState()
+    const nextLedger = { ...state.demoLedger, historyEvents: [] }
+    const result = applyFinanceOperation(state, {
+      ok: true,
+      nextState: nextLedger,
+      result: undefined,
+      historyEvents: [],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.state.demoLedger).toBe(nextLedger)
+    expect(result.state.userLedger).toBe(state.userLedger)
+  })
+})

@@ -60,6 +60,62 @@ export function getPurchaseInvoiceMonth(
   return getDayOfMonth(purchaseDate) <= closingDay ? ok(month) : addMonths(month, 1)
 }
 
+
+export interface CardDebtSummary {
+  readonly cardId: string
+  /** Sum of positive outstanding invoice balances; invoice credits do not offset other cycles. */
+  readonly totalDebtCents: SafeCents
+  readonly availableLimitCents: SafeCents
+  /** Actual utilization percentage; values above 100 indicate an over-limit balance. */
+  readonly utilizationPct: number
+}
+
+/**
+ * Calculates consolidated outstanding debt, available limit and actual utilization.
+ * The Finance Core owns invoice discovery, payment/refund treatment and limit math.
+ * The percentage is not rounded or capped: display components apply their own formatting.
+ */
+export function calculateCardDebtSummary(
+  state: FinanceLedgerState,
+  cardId: string,
+  asOfDate?: string,
+): DomainResult<CardDebtSummary> {
+  if (asOfDate !== undefined && !isValidCalendarDate(asOfDate)) return err(domainError('CALENDAR_INVALID_DATE', 'Data de referência da dívida inválida.', { field: 'asOfDate' }))
+  const card = state.cards.find((item) => item.id === cardId)
+  if (!card) return err(domainError('ENTITY_REFERENCE_NOT_FOUND', 'Cartão não encontrado.', { entityType: 'card', entityId: cardId }))
+
+  const invoiceMonths = new Set<string>([
+    ...state.cardInstallments.filter((item) => item.cardId === cardId).map((item) => item.invoiceMonth),
+    ...state.cardInvoices.filter((item) => item.cardId === cardId).map((item) => item.cycleMonth),
+    ...state.invoicePayments.filter((item) => item.cardId === cardId).map((item) => item.invoiceMonth),
+    ...state.cardAdjustments.filter((item) => item.cardId === cardId).map((item) => item.invoiceMonth),
+    ...state.refunds
+      .filter((item) => item.lifecycleStatus === 'active' && item.targetType === 'card_purchase' &&
+        item.destination.type === 'card_credit' && item.destination.cardId === cardId)
+      .map((item) => item.destination.type === 'card_credit' ? item.destination.invoiceMonth : ''),
+  ])
+
+  const debts: SafeCents[] = []
+  for (const month of invoiceMonths) {
+    const invoice = calculateInvoiceSummary(state, cardId, month, asOfDate)
+    if (!invoice.ok) return invoice
+    debts.push(invoice.value.remainingCents > ZERO_CENTS ? invoice.value.remainingCents : ZERO_CENTS)
+  }
+  const totalDebt = sumCents(debts)
+  if (!totalDebt.ok) return totalDebt
+  const availableLimit = subtractCents(card.limitCents, totalDebt.value)
+  if (!availableLimit.ok) return availableLimit
+
+  return ok({
+    cardId,
+    totalDebtCents: totalDebt.value,
+    availableLimitCents: availableLimit.value,
+    utilizationPct: card.limitCents > ZERO_CENTS
+      ? (totalDebt.value / card.limitCents) * 100
+      : 0,
+  })
+}
+
 export function calculateInvoiceSummary(
   state: FinanceLedgerState,
   cardId: string,

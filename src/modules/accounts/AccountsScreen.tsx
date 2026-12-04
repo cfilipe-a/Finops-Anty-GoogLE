@@ -11,24 +11,18 @@ import { useState } from 'react'
 import type { AccountEntityKind } from '../../app/sheets/AccountFormSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import type {
-  ComputedAccount,
-  ComputedCard,
-  FinancialSummary,
-} from '../../core/v01FinanceEngine'
-import { formatMonthShort } from '../../core/v01FinanceEngine'
-import type { AccountRecord, CreditCardRecord } from '../../core/v01Types'
+import type { AccountsReadModel, AccountListItem } from '../../application/queries/buildAccountsReadModel'
 import { formatBRL } from '../../utils/formatCurrency'
 
 interface AccountsScreenProps {
   selectedMonth: string
   privacyHidden: boolean
-  summary: FinancialSummary
+  accounts: AccountsReadModel
   onOpenNewEntity: (kind: AccountEntityKind) => void
-  onEditAccount: (account: AccountRecord) => void
+  onEditAccount: (accountId: string) => void
   onSelectBenefit: (benefitId: string) => void
-  onEditCard: (card: CreditCardRecord) => void
-  onPayInvoice: (card: ComputedCard) => void
+  onEditCard: (cardId: string) => void
+  onPayInvoice: (cardId: string) => void
 }
 
 type AccountFilterKey = 'summary' | 'checking' | 'vault' | 'card' | 'benefit'
@@ -41,10 +35,15 @@ const SECTION_CHIPS: readonly { key: AccountFilterKey; label: string }[] = [
   { key: 'benefit', label: 'Benefícios' },
 ]
 
+const formatMonthLabel = (month: string) => {
+  const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+  return names[Number(month.slice(5, 7)) - 1] ?? month
+}
+
 export function AccountsScreen({
   selectedMonth,
   privacyHidden,
-  summary,
+  accounts,
   onOpenNewEntity,
   onEditAccount,
   onSelectBenefit,
@@ -53,20 +52,20 @@ export function AccountsScreen({
 }: AccountsScreenProps) {
   const [section, setSection] = useState<AccountFilterKey>('summary')
 
-  const checkingAccounts: ComputedAccount[] = summary.accounts.filter(
+  const checkingAccounts: AccountListItem[] = accounts.accounts.filter(
     (a) => !a.archived && a.group === 'checking',
   )
-  const vaultAccounts: ComputedAccount[] = summary.accounts.filter(
+  const vaultAccounts: AccountListItem[] = accounts.accounts.filter(
     (a) => !a.archived && a.group === 'vault',
   )
-  const benefitAccounts: ComputedAccount[] = summary.accounts.filter(
+  const benefitAccounts: AccountListItem[] = accounts.accounts.filter(
     (a) => !a.archived && a.group === 'benefit',
   )
 
   const hasAnyItem =
     checkingAccounts.length > 0 ||
     vaultAccounts.length > 0 ||
-    summary.cards.length > 0 ||
+    accounts.cards.length > 0 ||
     benefitAccounts.length > 0
 
   const showChecking =
@@ -75,7 +74,7 @@ export function AccountsScreen({
   const showVaults =
     (section === 'summary' && vaultAccounts.length > 0) || section === 'vault'
   const showCards =
-    (section === 'summary' && summary.cards.length > 0) || section === 'card'
+    (section === 'summary' && accounts.cards.length > 0) || section === 'card'
   const showBenefits =
     (section === 'summary' && benefitAccounts.length > 0) ||
     section === 'benefit'
@@ -121,17 +120,17 @@ export function AccountsScreen({
               Saldo real
             </span>
             <span className="submetric-pill__val">
-              {formatBRL(summary.realBalanceCents, privacyHidden)}
+              {formatBRL(accounts.realBalanceCents, privacyHidden)}
             </span>
           </div>
-          {summary.benefitsBalanceCents > 0 ? (
+          {accounts.benefitsBalanceCents > 0 ? (
             <div className="submetric-pill">
               <span className="submetric-pill__top">
                 <span className="submetric-pill__dot submetric-pill__dot--amber" />
                 Benefícios (separados)
               </span>
               <span className="submetric-pill__val">
-                {formatBRL(summary.benefitsBalanceCents, privacyHidden)}
+                {formatBRL(accounts.benefitsBalanceCents, privacyHidden)}
               </span>
             </div>
           ) : null}
@@ -158,7 +157,7 @@ export function AccountsScreen({
 
       {/* Credit Cards Section (Debt & Limit — never operational cash balance) */}
       {showCards ? (
-        summary.cards.length === 0 ? (
+        accounts.cards.length === 0 ? (
           <EmptyState
             id="empty-state-accounts-card"
             icon={CreditCard}
@@ -182,7 +181,7 @@ export function AccountsScreen({
             </div>
 
             <div className="cards-stack">
-              {summary.cards.map((card) => (
+              {accounts.cards.map((card) => (
                 <div key={card.id} className="credit-hero-card">
                   <div className="wallet-snap-card__top">
                     <div className="inline-row">
@@ -192,7 +191,7 @@ export function AccountsScreen({
                     <button
                       type="button"
                       className="workspace-mini-btn"
-                      onClick={() => onEditCard(card)}
+                      onClick={() => onEditCard(card.id)}
                       aria-label={`Editar ${card.name}`}
                     >
                       <Pencil size={12} aria-hidden="true" />
@@ -203,7 +202,7 @@ export function AccountsScreen({
                   <div className="wallet-snap-card__top">
                     <div>
                       <span className="inset-row__tag">
-                        {`Fatura ${formatMonthShort(selectedMonth)} · Fecha ${card.closingDay} · Vence ${card.dueDay}`}
+                        {`Fatura ${formatMonthLabel(selectedMonth)} · Fecha ${card.closingDay} · Vence ${card.dueDay}`}
                       </span>
                       <div className="wallet-snap-card__val">
                         {formatBRL(
@@ -223,7 +222,7 @@ export function AccountsScreen({
                         id={`pay-invoice-btn-${card.id}`}
                         size="sm"
                         variant="secondary"
-                        onClick={() => onPayInvoice(card)}
+                        onClick={() => onPayInvoice(card.id)}
                       >
                         Pagar fatura
                       </Button>
@@ -232,12 +231,19 @@ export function AccountsScreen({
 
                   <progress
                     className="native-progress"
-                    value={card.utilizationPct}
+                    value={Math.min(100, card.utilizationPct)}
                     max={100}
                     aria-label={`Utilização do limite de ${card.name}`}
+                    aria-valuetext={`${card.utilizationPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% utilizado`}
                   />
 
                   <div className="credit-hero-card__meta">
+                    <span>
+                      {`Dívida total: ${formatBRL(card.totalDebtCents, privacyHidden)}`}
+                    </span>
+                    <span>
+                      {`Utilizado: ${card.utilizationPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}
+                    </span>
                     <span>
                       {`Disponível: ${formatBRL(card.availableLimitCents, privacyHidden)}`}
                     </span>
@@ -283,7 +289,7 @@ export function AccountsScreen({
                       key={acc.id}
                       type="button"
                       className="inset-row"
-                      onClick={() => onEditAccount(acc)}
+                      onClick={() => onEditAccount(acc.id)}
                     >
                       <span className="inset-row__icon">
                         <Wallet size={18} aria-hidden="true" />
@@ -335,7 +341,7 @@ export function AccountsScreen({
                       key={acc.id}
                       type="button"
                       className="inset-row"
-                      onClick={() => onEditAccount(acc)}
+                      onClick={() => onEditAccount(acc.id)}
                     >
                       <span className="inset-row__icon inset-row__icon--amber">
                         <Lock size={18} aria-hidden="true" />

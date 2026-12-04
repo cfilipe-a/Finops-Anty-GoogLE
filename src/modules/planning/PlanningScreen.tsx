@@ -9,43 +9,36 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useState } from 'react'
+import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 import type { PlanningItemKind } from '../../app/sheets/PlanningFormSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import type {
-  CommitmentView,
-  FinancialSummary,
-  ProjectionDayPoint,
-  ProjectionMonthPoint,
-} from '../../core/v01FinanceEngine'
-import { formatMonthShort } from '../../core/v01FinanceEngine'
-import type {
-  BudgetRecord,
-  GoalRecord,
-  OrganizationalReserveRecord,
-  RecurrenceRecord,
-} from '../../core/v01Types'
-import { CATEGORY_LABELS } from '../../core/v01Types'
-import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
+  PlanningReadModel,
+  PlanningCommitment,
+} from '../../application/queries/buildPlanningReadModel'
+
+const CATEGORY_LABELS: Record<string, string> = {
+  housing: 'Moradia', food: 'Alimentação', transport: 'Transporte',
+  health: 'Saúde', subscriptions: 'Assinaturas', leisure: 'Lazer',
+  work: 'Trabalho', other: 'Outros',
+}
+const formatMonthShort = (month: string) => {
+  const [year, value] = month.split('-').map(Number)
+  return new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(year, value - 1, 1)))
+}
 
 interface PlanningScreenProps {
   selectedMonth: string
   privacyHidden: boolean
-  summary: FinancialSummary
-  monthlyProjection3m: readonly ProjectionMonthPoint[]
-  monthlyProjection6m: readonly ProjectionMonthPoint[]
-  monthlyProjection12m: readonly ProjectionMonthPoint[]
-  dailyProjection: readonly ProjectionDayPoint[]
-  goals: readonly GoalRecord[]
-  reserves: readonly OrganizationalReserveRecord[]
-  recurrences: readonly RecurrenceRecord[]
+  readModel: PlanningReadModel
   onOpenNewItem: (kind: PlanningItemKind) => void
-  onEditGoal: (goal: GoalRecord) => void
-  onEditReserve: (reserve: OrganizationalReserveRecord) => void
-  onEditBudget: (budget: BudgetRecord) => void
-  onEditRecurrence: (rec: RecurrenceRecord) => void
-  onSelectCommitment: (commitment: CommitmentView) => void
+  onEditGoal: (goalId: string) => void
+  onEditReserve: (reserveId: string) => void
+  onEditBudget: (budgetId: string) => void
+  onEditRecurrence: (recurrenceId: string) => void
+  onSelectCommitment: (commitment: Pick<PlanningCommitment, 'sourceId' | 'sourceType'>) => void
 }
 
 function buildCurveGeometry(values: readonly number[]): {
@@ -82,14 +75,7 @@ function buildCurveGeometry(values: readonly number[]): {
 export function PlanningScreen({
   selectedMonth,
   privacyHidden,
-  summary,
-  monthlyProjection3m,
-  monthlyProjection6m,
-  monthlyProjection12m,
-  dailyProjection,
-  goals,
-  reserves,
-  recurrences,
+  readModel,
   onOpenNewItem,
   onEditGoal,
   onEditReserve,
@@ -97,6 +83,7 @@ export function PlanningScreen({
   onEditRecurrence,
   onSelectCommitment,
 }: PlanningScreenProps) {
+  const { summary, projection3m: monthlyProjection3m, projection6m: monthlyProjection6m, projection12m: monthlyProjection12m, dailyProjection, goals, reserves, recurrences } = readModel
   const [granularity, setGranularity] = useState<'monthly' | 'daily'>('monthly')
   const [horizon, setHorizon] = useState<'3m' | '6m' | '12m'>('3m')
 
@@ -345,7 +332,7 @@ export function PlanningScreen({
                   key={cm.id}
                   type="button"
                   className="inset-row"
-                  onClick={() => onSelectCommitment(cm)}
+                  onClick={() => onSelectCommitment({ sourceId: cm.sourceId, sourceType: cm.sourceType })}
                 >
                   <span
                     className={`inset-row__icon ${cm.isUrgent ? 'inset-row__icon--amber' : ''}`.trim()}
@@ -398,7 +385,7 @@ export function PlanningScreen({
                     key={goal.id}
                     type="button"
                     className="inset-row"
-                    onClick={() => onEditGoal(goal)}
+                    onClick={() => onEditGoal(goal.id)}
                   >
                     <span className="inset-row__icon inset-row__icon--amber">
                       <Target size={18} aria-hidden="true" />
@@ -447,7 +434,7 @@ export function PlanningScreen({
                   key={res.id}
                   type="button"
                   className="inset-row"
-                  onClick={() => onEditReserve(res)}
+                  onClick={() => onEditReserve(res.id)}
                 >
                   <span className="inset-row__icon inset-row__icon--amber">
                     <Lock size={18} aria-hidden="true" />
@@ -487,23 +474,23 @@ export function PlanningScreen({
             <div className="inset-group">
               {summary.budgetComparisons.map((item) => (
                 <button
-                  key={item.budget.id}
+                  key={item.id}
                   type="button"
                   className="inset-row"
-                  onClick={() => onEditBudget(item.budget)}
+                  onClick={() => onEditBudget(item.id)}
                 >
                   <span className="inset-row__icon">
                     <SlidersHorizontal size={17} aria-hidden="true" />
                   </span>
                   <div className="inset-row__center">
                     <span className="inset-row__title">
-                      {CATEGORY_LABELS[item.budget.category]}
+                      {(CATEGORY_LABELS[item.category] ?? item.category)}
                     </span>
                     <progress
                       className={`native-progress ${item.overBudget ? 'native-progress--negative' : ''}`.trim()}
                       value={Math.min(100, item.usedPct)}
                       max={100}
-                      aria-label={`Orçamento de ${CATEGORY_LABELS[item.budget.category]}`}
+                      aria-label={`Orçamento de ${(CATEGORY_LABELS[item.category] ?? item.category)}`}
                     />
                   </div>
                   <div className="inset-row__right">
@@ -513,7 +500,7 @@ export function PlanningScreen({
                       {formatBRL(item.spentCents, privacyHidden)}
                     </span>
                     <span className="inset-row__tag">
-                      {`de ${formatBRL(item.budget.limitCents, privacyHidden)}`}
+                      {`de ${formatBRL(item.limitCents, privacyHidden)}`}
                     </span>
                   </div>
                 </button>
@@ -553,11 +540,11 @@ export function PlanningScreen({
         >
           + Orçamento
         </button>
-        {recurrences.length > 0 ? (
+        {recurrences.some((item) => item.editable) ? (
           <button
             type="button"
             className="filter-chip"
-            onClick={() => onEditRecurrence(recurrences[0])}
+            onClick={() => onEditRecurrence(recurrences.find((item) => item.editable)!.id)}
           >
             Editar recorrência
           </button>

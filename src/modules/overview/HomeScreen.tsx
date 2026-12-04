@@ -17,31 +17,35 @@ import type { AreaId } from '../../app/navigation'
 import type { QuickTxEntryKind } from '../../app/sheets/FinancialKeypadSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import type {
-  CommitmentView,
-  FinancialSummary,
-  ProjectionMonthPoint,
-} from '../../core/v01FinanceEngine'
-import { formatMonthFull, formatMonthShort } from '../../core/v01FinanceEngine'
 import {
   formatBRL,
   formatShortDatePtBR,
   formatSignedNumberOnlyBRL,
 } from '../../utils/formatCurrency'
+import type {
+  OverviewReadModel,
+  OverviewCommitment,
+} from '../../application/queries/buildOverviewReadModel'
+
+const formatMonth = (month: string, style: 'long' | 'short') => {
+  const [year, value] = month.split('-').map(Number)
+  return new Intl.DateTimeFormat('pt-BR', { month: style, year: style === 'long' ? 'numeric' : undefined, timeZone: 'UTC' }).format(new Date(Date.UTC(year, value - 1, 1)))
+}
+const formatMonthFull = (month: string) => formatMonth(month, 'long')
+const formatMonthShort = (month: string) => formatMonth(month, 'short')
 
 interface HomeScreenProps {
   selectedMonth: string
   canGoPrevMonth: boolean
   canGoNextMonth: boolean
   privacyHidden: boolean
-  summary: FinancialSummary
-  projectionSeries: readonly ProjectionMonthPoint[]
+  readModel: OverviewReadModel
   onPrevMonth: () => void
   onNextMonth: () => void
   onOpenQuickTx: (kind: QuickTxEntryKind) => void
   onOpenNewAccount: () => void
   onNavigate: (area: AreaId) => void
-  onSelectCommitment: (commitment: CommitmentView) => void
+  onSelectCommitment: (commitment: Pick<OverviewCommitment, 'sourceId' | 'sourceType'>) => void
   onSelectBenefit: (benefitId: string) => void
 }
 
@@ -68,8 +72,7 @@ export function HomeScreen({
   canGoPrevMonth,
   canGoNextMonth,
   privacyHidden,
-  summary,
-  projectionSeries,
+  readModel,
   onPrevMonth,
   onNextMonth,
   onOpenQuickTx,
@@ -78,6 +81,7 @@ export function HomeScreen({
   onSelectCommitment,
   onSelectBenefit,
 }: HomeScreenProps) {
+  const { summary, projectionSeries } = readModel
   const activeOperationalAndVaultAccounts = summary.accounts.filter(
     (a) => !a.archived && a.group !== 'benefit',
   )
