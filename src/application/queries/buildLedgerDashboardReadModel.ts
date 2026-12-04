@@ -2,6 +2,7 @@ import {
   calculateInvoiceSummary,
   computeBudgetComparisons,
   computeConsolidatedBalances,
+  computeExpenseSituation,
   computeMonthlyAnalysis,
   computeUnifiedProjection,
   buildRecurrenceSchedule,
@@ -93,8 +94,9 @@ export function buildLedgerDashboardReadModel(
       ? ledger.accounts.find(item => item.id === expense.expectedAccountId)
       : undefined
     if (expectedAccount?.group === 'benefit') continue
-    const settled = expense.payments.filter(item => !item.reversedBySettlementId).reduce((sum,item) => sum + item.amountCents,0)
-    const remaining = Math.max(0,expense.amountCents-settled)
+    const situation = safe(computeExpenseSituation(ledger, expense.id, referenceToday))
+    const settled = situation.settledAmountCents
+    const remaining = situation.pendingAmountCents
     if (!remaining) continue
     const dueDate = expense.dueDate ?? expense.eventDate
     const diff = dayDiff(dueDate,referenceToday)
