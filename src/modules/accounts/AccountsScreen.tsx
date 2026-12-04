@@ -231,12 +231,19 @@ export function AccountsScreen({
 
                   <progress
                     className="native-progress"
-                    value={card.utilizationPct}
+                    value={Math.min(100, card.utilizationPct)}
                     max={100}
                     aria-label={`Utilização do limite de ${card.name}`}
+                    aria-valuetext={`${card.utilizationPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% utilizado`}
                   />
 
                   <div className="credit-hero-card__meta">
+                    <span>
+                      {`Dívida total: ${formatBRL(card.totalDebtCents, privacyHidden)}`}
+                    </span>
+                    <span>
+                      {`Utilizado: ${card.utilizationPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}
+                    </span>
                     <span>
                       {`Disponível: ${formatBRL(card.availableLimitCents, privacyHidden)}`}
                     </span>
