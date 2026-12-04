@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyLedgerState } from '../core/finance'
-import type { FinanceLedgerState } from '../core/finance'
+import { createEmptyLedgerState, type FinanceLedgerState } from '../core/finance'
 import { projectBenefitActivity } from '../application/queries/projectBenefitActivity'
 
 describe('projectBenefitActivity', () => {
