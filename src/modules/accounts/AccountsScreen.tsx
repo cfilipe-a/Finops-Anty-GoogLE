@@ -35,7 +35,7 @@ const SECTION_CHIPS: readonly { key: AccountFilterKey; label: string }[] = [
   { key: 'benefit', label: 'Benefícios' },
 ]
 
-export const formatMonthLabel = (month: string) => {
+const formatMonthLabel = (month: string) => {
   const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
   return names[Number(month.slice(5, 7)) - 1] ?? month
 }
