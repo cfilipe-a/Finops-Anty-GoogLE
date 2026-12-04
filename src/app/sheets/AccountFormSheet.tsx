@@ -1,16 +1,28 @@
-import { Trash2 } from 'lucide-react'
+import { History, Lock, Plus, Scale, SlidersHorizontal, Trash2, Unlock } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useState } from 'react'
 import { AdaptiveSheet } from '../../components/ui/AdaptiveSheet'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { CurrencyInputField } from '../../components/ui/CurrencyInputField'
 import { InputField, SelectField } from '../../components/ui/FormFields'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
-import type { Account, AccountSubtype, BenefitType, CreditCard } from '../../core/finance'
-import type { CreateAccountInput, CreateCreditCardInput } from '../../core/finance'
-import type { AccountListItem } from '../../application/queries/buildAccountsReadModel'
+import type {
+  Account,
+  AccountSubtype,
+  BenefitType,
+  CardAdjustmentKind,
+  CreateAccountInput,
+  CreateCreditCardInput,
+  CreditCard,
+  InvoiceCycleStatus,
+} from '../../core/finance'
+import type {
+  AccountBalanceAdjustmentItem,
+  AccountListItem,
+} from '../../application/queries/buildAccountsReadModel'
 import type { DashboardCardItem } from '../../application/queries/buildLedgerDashboardReadModel'
-import { formatBRL } from '../../utils/formatCurrency'
+import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 
 export type AccountEntityKind = 'checking' | 'vault' | 'card' | 'benefit'
 
@@ -18,6 +30,8 @@ interface AccountFormSheetProps {
   open: boolean
   initialKind: AccountEntityKind
   editingAccount?: Account | null
+  editingAccountBalanceCents?: number
+  editingAccountAdjustments?: readonly AccountBalanceAdjustmentItem[]
   editingCard?: CreditCard | null
   defaultDate: string
   onClose: () => void
@@ -28,6 +42,13 @@ interface AccountFormSheetProps {
   onSaveCard: (card: CreateCreditCardInput, editingId?: string) => void
   onDeleteAccount?: (accountId: string) => void
   onDeleteCard?: (cardId: string) => void
+  onAdjustAccountBalance?: (payload: {
+    accountId: string
+    targetBalanceCents: number
+    eventDate: string
+    reason: string
+    expectedPreviousBalanceCents?: number
+  }) => boolean
 }
 
 const DEFAULT_BENEFIT_NAMES: Record<BenefitType, string> = {
@@ -40,6 +61,8 @@ export function AccountFormSheet({
   open,
   initialKind,
   editingAccount,
+  editingAccountBalanceCents = 0,
+  editingAccountAdjustments = [],
   editingCard,
   defaultDate,
   onClose,
@@ -47,6 +70,7 @@ export function AccountFormSheet({
   onSaveCard,
   onDeleteAccount,
   onDeleteCard,
+  onAdjustAccountBalance,
 }: AccountFormSheetProps) {
   const isEditing = Boolean(editingAccount || editingCard)
   const resolvedInitialKind: AccountEntityKind = editingCard
@@ -99,6 +123,18 @@ export function AccountFormSheet({
     () => editingAccount?.benefitRules?.usageNote ?? '',
   )
   const [error, setError] = useState('')
+
+  // Balance adjustment state (editingAccount only)
+  const [adjustOpen, setAdjustOpen] = useState(false)
+  const [adjustTargetAbsCents, setAdjustTargetAbsCents] = useState(() =>
+    Math.abs(editingAccountBalanceCents),
+  )
+  const [adjustTargetNegative, setAdjustTargetNegative] = useState(
+    () => editingAccountBalanceCents < 0,
+  )
+  const [adjustDate, setAdjustDate] = useState(defaultDate)
+  const [adjustReason, setAdjustReason] = useState('')
+  const [adjustError, setAdjustError] = useState('')
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -175,6 +211,29 @@ export function AccountFormSheet({
       editingAccount?.id,
     )
     onClose()
+  }
+
+  const handleConfirmBalanceAdjustment = () => {
+    if (!editingAccount || !onAdjustAccountBalance) return
+    if (!adjustReason.trim()) {
+      setAdjustError('Informe a justificativa do ajuste de saldo.')
+      return
+    }
+    const signedTarget =
+      editingAccount.group !== 'benefit' && adjustTargetNegative
+        ? -adjustTargetAbsCents
+        : adjustTargetAbsCents
+    const ok = onAdjustAccountBalance({
+      accountId: editingAccount.id,
+      targetBalanceCents: signedTarget,
+      eventDate: adjustDate,
+      reason: adjustReason.trim(),
+    })
+    if (ok) {
+      setAdjustOpen(false)
+      setAdjustReason('')
+      setAdjustError('')
+    }
   }
 
   return (
@@ -371,9 +430,11 @@ export function AccountFormSheet({
               valueCents={amountCents}
               showNegativePrefix={kind !== 'benefit' && isNegativeInitial}
               hint={
-                kind === 'benefit'
-                  ? 'Fica isolado do saldo bancário e da projeção principal.'
-                  : undefined
+                editingAccount
+                  ? 'O saldo inicial é histórico e não é sobrescrito ao editar; use o ajuste manual abaixo.'
+                  : kind === 'benefit'
+                    ? 'Fica isolado do saldo bancário e da projeção principal.'
+                    : undefined
               }
               onChangeCents={setAmountCents}
             />
@@ -438,6 +499,136 @@ export function AccountFormSheet({
           </>
         )}
       </form>
+
+      {/* Manual Balance Adjustment (editing non-benefit or benefit account) */}
+      {editingAccount && onAdjustAccountBalance ? (
+        <div className="settings-group">
+          <div className="section-head">
+            <span className="settings-group__title">
+              Ajuste manual de saldo
+            </span>
+            <Button
+              id="account-open-adjust-btn"
+              variant="secondary"
+              size="sm"
+              leadingIcon={<SlidersHorizontal size={13} aria-hidden="true" />}
+              onClick={() => {
+                setAdjustTargetAbsCents(Math.abs(editingAccountBalanceCents))
+                setAdjustTargetNegative(editingAccountBalanceCents < 0)
+                setAdjustDate(defaultDate >= editingAccount.referenceDate ? defaultDate : editingAccount.referenceDate)
+                setAdjustReason('')
+                setAdjustError('')
+                setAdjustOpen((prev) => !prev)
+              }}
+            >
+              {adjustOpen ? 'Fechar ajuste' : 'Ajustar saldo'}
+            </Button>
+          </div>
+
+          <div className="detail-kv-list">
+            <div className="detail-kv-row">
+              <span className="detail-kv-row__label">Saldo atual calculado</span>
+              <span className="detail-kv-row__val">
+                {formatBRL(editingAccountBalanceCents)}
+              </span>
+            </div>
+          </div>
+
+          {adjustOpen ? (
+            <div className="surface-card surface-card--compact">
+              <CurrencyInputField
+                id="account-adjust-target-input"
+                label="Novo saldo alvo"
+                valueCents={adjustTargetAbsCents}
+                showNegativePrefix={
+                  editingAccount.group !== 'benefit' && adjustTargetNegative
+                }
+                onChangeCents={(next) => {
+                  setAdjustTargetAbsCents(next)
+                  setAdjustError('')
+                }}
+              />
+
+              {editingAccount.group !== 'benefit' ? (
+                <SegmentedControl
+                  id="account-adjust-sign"
+                  ariaLabel="Sinal do novo saldo alvo"
+                  options={[
+                    { value: 'pos', label: 'Positivo / Zero' },
+                    { value: 'neg', label: 'Negativo' },
+                  ]}
+                  value={adjustTargetNegative ? 'neg' : 'pos'}
+                  onChange={(val) => setAdjustTargetNegative(val === 'neg')}
+                />
+              ) : null}
+
+              <InputField
+                id="account-adjust-date"
+                label="Data do ajuste"
+                type="date"
+                value={adjustDate}
+                onChange={(event) => {
+                  setAdjustDate(event.target.value)
+                  setAdjustError('')
+                }}
+              />
+
+              <InputField
+                id="account-adjust-reason"
+                label="Justificativa"
+                placeholder="Ex: Conciliação com extrato bancário"
+                value={adjustReason}
+                onChange={(event) => {
+                  setAdjustReason(event.target.value)
+                  setAdjustError('')
+                }}
+              />
+
+              {adjustError ? (
+                <p className="field__error" role="alert">
+                  {adjustError}
+                </p>
+              ) : null}
+
+              <Button
+                id="account-adjust-balance-btn"
+                variant="primary"
+                size="sm"
+                onClick={handleConfirmBalanceAdjustment}
+              >
+                Registrar ajuste de saldo
+              </Button>
+            </div>
+          ) : null}
+
+          {editingAccountAdjustments.length > 0 ? (
+            <div className="settings-group">
+              <span className="settings-group__title">
+                <History size={12} aria-hidden="true" /> Histórico de ajustes ({editingAccountAdjustments.length})
+              </span>
+              <div className="inset-group">
+                {editingAccountAdjustments.map((adj) => (
+                  <div key={adj.id} className="inset-row">
+                    <div className="inset-row__center">
+                      <span className="inset-row__title">{adj.reason}</span>
+                      <span className="inset-row__sub">
+                        {`${formatShortDatePtBR(adj.eventDate)} · ${formatBRL(adj.previousBalanceCents)} → ${formatBRL(adj.newBalanceCents)}`}
+                      </span>
+                    </div>
+                    <div className="inset-row__right">
+                      <span
+                        className={`inset-row__amount ${adj.deltaCents >= 0 ? 'inset-row__amount--positive' : 'inset-row__amount--negative'}`.trim()}
+                      >
+                        {`${adj.deltaCents >= 0 ? '+' : ''}${formatBRL(adj.deltaCents)}`}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </AdaptiveSheet>
   )
 }
@@ -454,7 +645,35 @@ interface PayInvoiceSheetProps {
     amountCents: number,
     date: string,
   ) => void
+  onSetInvoiceCycleStatus?: (
+    cardId: string,
+    invoiceMonth: string,
+    status: InvoiceCycleStatus,
+  ) => boolean
+  onAddCardAdjustment?: (payload: {
+    cardId: string
+    invoiceMonth: string
+    kind: CardAdjustmentKind
+    amountCents: number
+    eventDate: string
+    description: string
+  }) => boolean
+  onRecordInvoiceReconciliation?: (payload: {
+    cardId: string
+    invoiceMonth: string
+    discrepancyCents: number
+    note?: string
+  }) => boolean
 }
+
+const CARD_ADJUSTMENT_OPTIONS: readonly { value: CardAdjustmentKind; label: string }[] = [
+  { value: 'fee', label: 'Tarifa / Anuidade (+dívida)' },
+  { value: 'interest', label: 'Juros / Encargos (+dívida)' },
+  { value: 'credit', label: 'Crédito / Estorno (-dívida)' },
+  { value: 'refund_credit', label: 'Crédito de devolução (-dívida)' },
+  { value: 'legacy_debt', label: 'Dívida anterior (+dívida)' },
+  { value: 'renegotiation', label: 'Renegociação (+dívida)' },
+]
 
 export function PayInvoiceSheet({
   card,
@@ -462,6 +681,9 @@ export function PayInvoiceSheet({
   defaultDate,
   onClose,
   onPayInvoice,
+  onSetInvoiceCycleStatus,
+  onAddCardAdjustment,
+  onRecordInvoiceReconciliation,
 }: PayInvoiceSheetProps) {
   const checkingAccounts = accounts.filter(
     (a) => !a.archived && a.group !== 'benefit',
@@ -474,11 +696,25 @@ export function PayInvoiceSheet({
   )
   const [error, setError] = useState('')
 
+  const [invoiceSubPanel, setInvoiceSubPanel] = useState<
+    null | 'adjustment' | 'reconciliation'
+  >(null)
+  const [adjKind, setAdjKind] = useState<CardAdjustmentKind>('fee')
+  const [adjAmountCents, setAdjAmountCents] = useState(0)
+  const [adjDate, setAdjDate] = useState(defaultDate)
+  const [adjDesc, setAdjDesc] = useState('')
+  const [recAbsCents, setRecAbsCents] = useState(0)
+  const [recNegative, setRecNegative] = useState(false)
+  const [recNote, setRecNote] = useState('')
+  const [subError, setSubError] = useState('')
+
   if (!card) {
     return null
   }
 
   const effectiveAccountId = accountId || checkingAccounts[0]?.id || ''
+  const cycleStatus = card.currentInvoice.cycleStatus ?? 'open'
+  const adjustments = card.currentInvoice.adjustments ?? []
 
   const handleConfirm = () => {
     if (!effectiveAccountId) {
@@ -499,11 +735,54 @@ export function PayInvoiceSheet({
     onClose()
   }
 
+  const handleConfirmAdjustment = () => {
+    if (!onAddCardAdjustment) return
+    if (adjAmountCents <= 0) {
+      setSubError('Informe um valor maior que R$ 0,00.')
+      return
+    }
+    if (!adjDesc.trim()) {
+      setSubError('Informe a descrição do ajuste da fatura.')
+      return
+    }
+    const ok = onAddCardAdjustment({
+      cardId: card.id,
+      invoiceMonth: card.currentInvoice.month,
+      kind: adjKind,
+      amountCents: adjAmountCents,
+      eventDate: adjDate,
+      description: adjDesc.trim(),
+    })
+    if (ok) {
+      setInvoiceSubPanel(null)
+      setAdjAmountCents(0)
+      setAdjDesc('')
+      setSubError('')
+    }
+  }
+
+  const handleConfirmReconciliation = () => {
+    if (!onRecordInvoiceReconciliation) return
+    const signed = recNegative ? -recAbsCents : recAbsCents
+    const ok = onRecordInvoiceReconciliation({
+      cardId: card.id,
+      invoiceMonth: card.currentInvoice.month,
+      discrepancyCents: signed,
+      note: recNote.trim() || undefined,
+    })
+    if (ok) {
+      setInvoiceSubPanel(null)
+      setRecAbsCents(0)
+      setRecNote('')
+      setSubError('')
+    }
+  }
+
   return (
     <AdaptiveSheet
       id="pay-invoice-sheet"
       open={Boolean(card)}
-      title={`Pagar fatura · ${card.name}`}
+      title={`Fatura · ${card.name} (${card.currentInvoice.month})`}
       subtitle="Pagar fatura reduz o saldo da conta e abate a dívida, sem criar nova despesa."
       onClose={onClose}
       footer={
@@ -518,6 +797,35 @@ export function PayInvoiceSheet({
         </Button>
       }
     >
+      <div className="wallet-snap-card__top">
+        <Badge tone={cycleStatus === 'closed' ? 'amber' : 'info'}>
+          {cycleStatus === 'closed' ? 'Ciclo fechado' : 'Ciclo aberto'}
+        </Badge>
+        {onSetInvoiceCycleStatus ? (
+          <Button
+            id="invoice-cycle-status-btn"
+            variant="secondary"
+            size="sm"
+            leadingIcon={
+              cycleStatus === 'closed' ? (
+                <Unlock size={13} aria-hidden="true" />
+              ) : (
+                <Lock size={13} aria-hidden="true" />
+              )
+            }
+            onClick={() =>
+              onSetInvoiceCycleStatus(
+                card.id,
+                card.currentInvoice.month,
+                cycleStatus === 'closed' ? 'open' : 'closed',
+              )
+            }
+          >
+            {cycleStatus === 'closed' ? 'Reabrir ciclo' : 'Fechar ciclo'}
+          </Button>
+        ) : null}
+      </div>
+
       <div className="detail-kv-list">
         <div className="detail-kv-row">
           <span className="detail-kv-row__label">Total da fatura</span>
@@ -525,6 +833,30 @@ export function PayInvoiceSheet({
             {formatBRL(card.currentInvoice.totalCents)}
           </span>
         </div>
+        {card.currentInvoice.purchasesCents !== undefined ? (
+          <div className="detail-kv-row">
+            <span className="detail-kv-row__label">Compras no ciclo</span>
+            <span className="detail-kv-row__val">
+              {formatBRL(card.currentInvoice.purchasesCents)}
+            </span>
+          </div>
+        ) : null}
+        {(card.currentInvoice.chargesCents ?? 0) > 0 ? (
+          <div className="detail-kv-row">
+            <span className="detail-kv-row__label">Encargos / ajustes (+)</span>
+            <span className="detail-kv-row__val">
+              {formatBRL(card.currentInvoice.chargesCents ?? 0)}
+            </span>
+          </div>
+        ) : null}
+        {(card.currentInvoice.creditsCents ?? 0) > 0 ? (
+          <div className="detail-kv-row">
+            <span className="detail-kv-row__label">Créditos / estornos (-)</span>
+            <span className="detail-kv-row__val">
+              {formatBRL(card.currentInvoice.creditsCents ?? 0)}
+            </span>
+          </div>
+        ) : null}
         <div className="detail-kv-row">
           <span className="detail-kv-row__label">Já pago</span>
           <span className="detail-kv-row__val">
@@ -537,6 +869,14 @@ export function PayInvoiceSheet({
             {formatBRL(card.currentInvoice.remainingCents)}
           </span>
         </div>
+        {card.currentInvoice.reconciliationDiscrepancyCents !== undefined ? (
+          <div className="detail-kv-row">
+            <span className="detail-kv-row__label">Divergência conciliação</span>
+            <span className="detail-kv-row__val">
+              {`${formatBRL(card.currentInvoice.reconciliationDiscrepancyCents)}${card.currentInvoice.reconciliationNote ? ` (${card.currentInvoice.reconciliationNote})` : ''}`}
+            </span>
+          </div>
+        ) : null}
       </div>
 
       <SelectField
@@ -564,6 +904,171 @@ export function PayInvoiceSheet({
           if (error) setError('')
         }}
       />
+
+      {(onAddCardAdjustment || onRecordInvoiceReconciliation) ? (
+        <div className="settings-group">
+          <span className="settings-group__title">Ajustes e conciliação do ciclo</span>
+          <div className="inline-row">
+            {onAddCardAdjustment ? (
+              <Button
+                id="invoice-open-adjustment-btn"
+                variant={invoiceSubPanel === 'adjustment' ? 'primary' : 'secondary'}
+                size="sm"
+                leadingIcon={<Plus size={13} aria-hidden="true" />}
+                onClick={() => {
+                  setSubError('')
+                  setInvoiceSubPanel(
+                    invoiceSubPanel === 'adjustment' ? null : 'adjustment',
+                  )
+                }}
+              >
+                Ajuste na fatura
+              </Button>
+            ) : null}
+            {onRecordInvoiceReconciliation ? (
+              <Button
+                id="invoice-open-reconcile-btn"
+                variant={invoiceSubPanel === 'reconciliation' ? 'primary' : 'secondary'}
+                size="sm"
+                leadingIcon={<Scale size={13} aria-hidden="true" />}
+                onClick={() => {
+                  setSubError('')
+                  setInvoiceSubPanel(
+                    invoiceSubPanel === 'reconciliation' ? null : 'reconciliation',
+                  )
+                }}
+              >
+                Registrar conciliação
+              </Button>
+            ) : null}
+          </div>
+
+          {invoiceSubPanel === 'adjustment' ? (
+            <div className="surface-card surface-card--compact">
+              <SelectField
+                id="invoice-adj-kind"
+                label="Tipo do ajuste"
+                value={adjKind}
+                onChange={(e) => setAdjKind(e.target.value as CardAdjustmentKind)}
+                options={CARD_ADJUSTMENT_OPTIONS}
+              />
+              <CurrencyInputField
+                id="invoice-adj-amount"
+                label="Valor do ajuste"
+                valueCents={adjAmountCents}
+                onChangeCents={(next) => {
+                  setAdjAmountCents(next)
+                  setSubError('')
+                }}
+              />
+              <InputField
+                id="invoice-adj-date"
+                label="Data"
+                type="date"
+                value={adjDate}
+                onChange={(e) => setAdjDate(e.target.value)}
+              />
+              <InputField
+                id="invoice-adj-desc"
+                label="Descrição"
+                placeholder="Ex: Juros rotativos ou estorno de tarifa"
+                value={adjDesc}
+                onChange={(e) => {
+                  setAdjDesc(e.target.value)
+                  setSubError('')
+                }}
+              />
+              {subError ? (
+                <p className="field__error" role="alert">
+                  {subError}
+                </p>
+              ) : null}
+              <Button
+                id="invoice-confirm-adjustment-btn"
+                variant="primary"
+                size="sm"
+                onClick={handleConfirmAdjustment}
+              >
+                Confirmar ajuste na fatura
+              </Button>
+            </div>
+          ) : null}
+
+          {invoiceSubPanel === 'reconciliation' ? (
+            <div className="surface-card surface-card--compact">
+              <CurrencyInputField
+                id="invoice-reconcile-amount"
+                label="Divergência apurada"
+                valueCents={recAbsCents}
+                showNegativePrefix={recNegative}
+                hint="Armazena apenas a diferença para revisão; nunca cria despesa."
+                onChangeCents={(next) => {
+                  setRecAbsCents(next)
+                  setSubError('')
+                }}
+              />
+              <SegmentedControl
+                id="invoice-reconcile-sign"
+                ariaLabel="Sinal da divergência"
+                options={[
+                  { value: 'pos', label: 'A maior (+)' },
+                  { value: 'neg', label: 'A menor (-)' },
+                ]}
+                value={recNegative ? 'neg' : 'pos'}
+                onChange={(v) => setRecNegative(v === 'neg')}
+              />
+              <InputField
+                id="invoice-reconcile-note"
+                label="Observação da conciliação"
+                optionalLabel="Opcional"
+                placeholder="Ex: Diferença identificada no extrato do banco"
+                value={recNote}
+                onChange={(e) => setRecNote(e.target.value)}
+              />
+              {subError ? (
+                <p className="field__error" role="alert">
+                  {subError}
+                </p>
+              ) : null}
+              <Button
+                id="invoice-confirm-reconcile-btn"
+                variant="primary"
+                size="sm"
+                onClick={handleConfirmReconciliation}
+              >
+                Salvar divergência
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {adjustments.length > 0 ? (
+        <div className="settings-group">
+          <span className="settings-group__title">
+            {`Ajustes neste ciclo (${adjustments.length})`}
+          </span>
+          <div className="inset-group">
+            {adjustments.map((adj) => (
+              <div key={adj.id} className="inset-row">
+                <div className="inset-row__center">
+                  <span className="inset-row__title">{adj.description}</span>
+                  <span className="inset-row__sub">
+                    {`${formatShortDatePtBR(adj.eventDate)} · ${adj.kind}`}
+                  </span>
+                </div>
+                <div className="inset-row__right">
+                  <span
+                    className={`inset-row__amount ${adj.effect === 'reduces_debt' ? 'inset-row__amount--positive' : ''}`.trim()}
+                  >
+                    {`${adj.effect === 'reduces_debt' ? '-' : '+'}${formatBRL(adj.amountCents)}`}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </AdaptiveSheet>
   )
 }

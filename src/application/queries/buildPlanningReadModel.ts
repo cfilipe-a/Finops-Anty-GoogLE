@@ -1,4 +1,4 @@
-import type { FinanceLedgerState } from '../../core/finance'
+import type { FinanceLedgerState, RecurrenceOccurrenceStatus } from '../../core/finance'
 import {
   calculateInvoiceSummary,
   computeConsolidatedBalances,
@@ -70,6 +70,17 @@ export interface PlanningRecurrenceItem {
   readonly status: 'active' | 'paused' | 'ended'
   readonly editable: boolean
 }
+export interface PlanningRecurrenceOccurrenceItem {
+  readonly recurrenceId: string
+  readonly occurrenceKey: string
+  readonly scheduledDate: string
+  readonly amountCents: number
+  readonly description: string
+  readonly kind: 'expense' | 'income'
+  readonly status: RecurrenceOccurrenceStatus
+  readonly occurrenceId?: string
+  readonly materializedEntityId?: string
+}
 export interface PlanningReadModel {
   readonly summary: {
     readonly realBalanceCents: number
@@ -84,6 +95,7 @@ export interface PlanningReadModel {
   readonly goals: readonly PlanningGoalItem[]
   readonly reserves: readonly PlanningReserveItem[]
   readonly recurrences: readonly PlanningRecurrenceItem[]
+  readonly recurrenceOccurrences: readonly PlanningRecurrenceOccurrenceItem[]
 }
 const unwrap = <T,>(result: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly errors: readonly { readonly message: string }[] }): T => {
   if (!result.ok) throw new Error(result.errors.map(item => item.message).join('; '))
@@ -179,15 +191,26 @@ export function buildPlanningReadModel(ledger: FinanceLedgerState, selectedMonth
   }))
   const recurrences = ledger.recurrences.map(item => ({
     id: item.id, description: item.description, kind: item.kind, amountCents: item.amountCents,
-    frequency: item.frequency, startDate: item.startDate, dayOfMonth: item.dayOfMonth, status: item.status, editable: item.frequency === 'monthly',
+    frequency: item.frequency, startDate: item.startDate, dayOfMonth: item.dayOfMonth, status: item.status, editable: item.status !== 'ended',
+  }))
+  const recurrenceOccurrences: PlanningRecurrenceOccurrenceItem[] = schedule.map(item => ({
+    recurrenceId: item.recurrenceId,
+    occurrenceKey: item.occurrenceKey,
+    scheduledDate: item.scheduledDate,
+    amountCents: item.amountCents,
+    description: item.description,
+    kind: item.kind,
+    status: item.status,
+    occurrenceId: item.occurrenceId,
+    materializedEntityId: item.materializedEntityId,
   }))
   return {
     summary: {
       realBalanceCents: balances.realBalanceCents,
       hasAnyFinancialData: ledger.accounts.length+ledger.cards.length+ledger.expenses.length+ledger.incomes.length+
-        ledger.transfers.length+ledger.recurrences.length+ledger.goals.length+ledger.reserves.length+ledger.budgets.length > 0,
+        ledger.transfers.length+ledger.recurrences.length+ledger.goals.length+ledger.reserves.length+ledger.budgets.length+ledger.loans.length > 0,
       monthCommitments, budgetComparisons,
     },
-    projection3m, projection6m, projection12m, dailyProjection, goals, reserves, recurrences,
+    projection3m, projection6m, projection12m, dailyProjection, goals, reserves, recurrences, recurrenceOccurrences,
   }
 }

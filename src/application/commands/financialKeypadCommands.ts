@@ -11,21 +11,40 @@ import {
   cancelCardPurchase,
   cancelInvoicePayment,
   cancelTransfer,
+  compensateSettlement,
+  compensateTransfer,
   createCardPurchase,
-  updateCardPurchaseDetails,
   createExpense,
   createIncome,
-  cancelExpense as importCancelExpense,
-  cancelIncome as importCancelIncome,
+  createRefund,
   createTransfer,
-  updateTransfer,
+  moveCardPurchaseToInvoiceMonth,
+  reverseExpense,
+  reverseIncome,
+  reverseRefund,
+  reverseSettlement,
+  reverseTransfer,
+  reviewOverdueIncome,
+  updateCardPurchaseDetails,
   updateExpense,
   updateIncome,
+  updateTransfer,
+  cancelExpense as importCancelExpense,
+  cancelIncome as importCancelIncome,
+  type BusinessHistoryEvent,
+  type CompensateSettlementInput,
+  type CompensateTransferInput,
+  type CreateRefundInput,
   type DomainError,
   type FinanceLedgerState,
   type LedgerOperationOutcome,
   type OperationContext,
-  type BusinessHistoryEvent,
+  type ReverseExpenseInput,
+  type ReverseIncomeInput,
+  type ReverseRefundInput,
+  type ReverseSettlementInput,
+  type ReverseTransferInput,
+  type ReviewOverdueIncomeInput,
 } from '../../core/finance'
 
 export interface FinancialKeypadCommandInput {
@@ -44,6 +63,25 @@ export interface FinancialKeypadCommandInput {
   readonly partialCents: number
   readonly notes?: string
 }
+
+export type MovementCorrectionCommand =
+  | { readonly type: 'reverse-expense'; readonly input: ReverseExpenseInput }
+  | { readonly type: 'reverse-income'; readonly input: ReverseIncomeInput }
+  | { readonly type: 'reverse-transfer'; readonly input: ReverseTransferInput }
+  | { readonly type: 'reverse-settlement'; readonly input: ReverseSettlementInput }
+  | { readonly type: 'create-refund'; readonly input: CreateRefundInput }
+  | { readonly type: 'reverse-refund'; readonly input: ReverseRefundInput }
+  | { readonly type: 'compensate-transfer'; readonly input: CompensateTransferInput }
+  | { readonly type: 'compensate-settlement'; readonly input: CompensateSettlementInput }
+  | { readonly type: 'review-overdue-income'; readonly input: ReviewOverdueIncomeInput }
+  | {
+      readonly type: 'move-card-purchase-cycle'
+      readonly input: {
+        readonly purchaseId: string
+        readonly invoiceMonth: string
+        readonly reason: string
+      }
+    }
 
 function success(
   nextState: FinanceLedgerState,
@@ -317,6 +355,76 @@ export function addFinancialSettlementForSession(
     amountCents,
     accountId,
     date,
+    ctx,
+  )
+  return applyFinanceOperation(session, operation)
+}
+
+/** Executes reversals, refunds, compensations, overdue income reviews, and card purchase cycle moves. */
+export function executeMovementCorrectionCommand(
+  ledger: FinanceLedgerState,
+  command: MovementCorrectionCommand,
+  ctx: OperationContext,
+): LedgerOperationOutcome<FinanceLedgerState> {
+  switch (command.type) {
+    case 'reverse-expense': {
+      const result = reverseExpense(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'reverse-income': {
+      const result = reverseIncome(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'reverse-transfer': {
+      const result = reverseTransfer(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'reverse-settlement': {
+      const result = reverseSettlement(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'create-refund': {
+      const result = createRefund(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'reverse-refund': {
+      const result = reverseRefund(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'compensate-transfer': {
+      const result = compensateTransfer(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'compensate-settlement': {
+      const result = compensateSettlement(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'review-overdue-income': {
+      const result = reviewOverdueIncome(ledger, command.input, ctx)
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+    case 'move-card-purchase-cycle': {
+      const result = moveCardPurchaseToInvoiceMonth(
+        ledger,
+        command.input.purchaseId,
+        command.input.invoiceMonth,
+        command.input.reason,
+        ctx,
+      )
+      return result.ok ? success(result.nextState, result.historyEvents) : fail(result.errors)
+    }
+  }
+}
+
+/** Executes a movement correction command and commits exclusively to the active session. */
+export function executeMovementCorrectionCommandForSession(
+  session: FinanceSessionState,
+  command: MovementCorrectionCommand,
+  ctx: OperationContext,
+): FinanceSessionTransition<FinanceLedgerState> {
+  const operation = executeMovementCorrectionCommand(
+    getActiveFinanceLedger(session),
+    command,
     ctx,
   )
   return applyFinanceOperation(session, operation)

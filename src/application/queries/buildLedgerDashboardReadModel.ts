@@ -29,7 +29,32 @@ const dayDiff = (a: string, b: string) => Math.floor((Date.parse(a+'T00:00:00Z')
 
 export interface DashboardAccountItem { readonly id: string; readonly name: string; readonly group: Account['group']; readonly institution?: string; readonly benefitType?: Account['benefitType']; readonly archived: boolean; readonly currentBalanceCents: number }
 export interface DashboardCardItem extends CreditCard {
-  readonly currentInvoice: { readonly cardId: string; readonly cardName: string; readonly last4: string; readonly month: string; readonly dueDay: number; readonly closingDay: number; readonly totalCents: number; readonly paidCents: number; readonly remainingCents: number; readonly status: 'empty' | 'open' | 'partial' | 'paid' }
+  readonly currentInvoice: {
+    readonly cardId: string
+    readonly cardName: string
+    readonly last4: string
+    readonly month: string
+    readonly dueDay: number
+    readonly closingDay: number
+    readonly totalCents: number
+    readonly paidCents: number
+    readonly remainingCents: number
+    readonly status: 'empty' | 'open' | 'partial' | 'paid'
+    readonly cycleStatus?: 'open' | 'closed'
+    readonly purchasesCents?: number
+    readonly chargesCents?: number
+    readonly creditsCents?: number
+    readonly reconciliationDiscrepancyCents?: number
+    readonly reconciliationNote?: string
+    readonly adjustments?: readonly {
+      readonly id: string
+      readonly kind: string
+      readonly effect: 'increases_debt' | 'reduces_debt'
+      readonly amountCents: number
+      readonly eventDate: string
+      readonly description: string
+    }[]
+  }
   readonly totalDebtCents: number; readonly availableLimitCents: number; readonly utilizationPct: number
 }
 export interface DashboardCommitmentItem { readonly id: string; readonly sourceId: string; readonly sourceType: 'expense' | 'invoice' | 'recurrence'; readonly title: string; readonly subtitle: string; readonly date: string; readonly amountCents: number; readonly remainingCents: number; readonly isPartial: boolean; readonly isOverdue: boolean; readonly isUrgent: boolean }
@@ -68,6 +93,18 @@ export function buildLedgerDashboardReadModel(
   const cards: DashboardCardItem[] = ledger.cards.filter(card => card.status === 'active').map(card => {
     const debt = safe(calculateCardDebtSummary(ledger, card.id, referenceToday))
     const current = safe(calculateInvoiceSummary(ledger, card.id, selectedMonth, referenceToday))
+    const invoiceMeta = ledger.cardInvoices.find(item => item.cardId === card.id && item.cycleMonth === selectedMonth)
+    const adjustments = ledger.cardAdjustments
+      .filter(adj => adj.cardId === card.id && adj.invoiceMonth === selectedMonth && adj.lifecycleStatus === 'active')
+      .sort((a, b) => b.eventDate.localeCompare(a.eventDate) || b.id.localeCompare(a.id))
+      .map(adj => ({
+        id: adj.id,
+        kind: adj.kind,
+        effect: adj.effect,
+        amountCents: adj.amountCents,
+        eventDate: adj.eventDate,
+        description: adj.description,
+      }))
     return {
       ...card,
       currentInvoice: {
@@ -76,6 +113,13 @@ export function buildLedgerDashboardReadModel(
         totalCents: current.totalCents, paidCents: current.paidCents,
         remainingCents: Math.max(0,current.remainingCents),
         status: current.paymentStatus === 'paid' ? 'paid' : current.paymentStatus === 'partial' ? 'partial' : current.totalCents === 0 ? 'empty' : 'open',
+        cycleStatus: current.cycleStatus,
+        purchasesCents: current.purchasesCents,
+        chargesCents: current.chargesCents,
+        creditsCents: current.creditsCents,
+        reconciliationDiscrepancyCents: invoiceMeta?.reconciliationDiscrepancyCents,
+        reconciliationNote: invoiceMeta?.notes,
+        adjustments,
       },
       totalDebtCents: debt.totalDebtCents,
       availableLimitCents: debt.availableLimitCents,
@@ -193,7 +237,7 @@ export function buildLedgerDashboardReadModel(
     monthResultCents:analysis.netCashFlowCents,categoryBreakdown,budgetComparisons,
     monthlyEvolution,
     hasAnyFinancialData:ledger.accounts.length+ledger.cards.length+ledger.expenses.length+ledger.incomes.length+
-      ledger.transfers.length+ledger.recurrences.length+ledger.goals.length+ledger.reserves.length+ledger.budgets.length>0,
+      ledger.transfers.length+ledger.recurrences.length+ledger.goals.length+ledger.reserves.length+ledger.budgets.length+ledger.loans.length>0,
   }
   return {summary,projection3m,projection6m,projection12m,dailyProjection}
 }

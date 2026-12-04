@@ -1,8 +1,11 @@
 import {
   AlertTriangle,
+  Ban,
   CalendarRange,
+  CheckCircle2,
   Lock,
   Plus,
+  SkipForward,
   SlidersHorizontal,
   Target,
   TrendingDown,
@@ -13,6 +16,7 @@ import { formatBRL, formatShortDatePtBR } from '../../utils/formatCurrency'
 import type { PlanningItemKind } from '../../app/sheets/PlanningFormSheet'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { InputField } from '../../components/ui/FormFields'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import type {
   PlanningReadModel,
@@ -23,6 +27,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   housing: 'Moradia', food: 'Alimentação', transport: 'Transporte',
   health: 'Saúde', subscriptions: 'Assinaturas', leisure: 'Lazer',
   work: 'Trabalho', other: 'Outros',
+}
+const OCCURRENCE_STATUS_LABELS: Record<string, string> = {
+  scheduled: 'Prevista',
+  materialized: 'Confirmada',
+  skipped: 'Ignorada',
+  cancelled: 'Cancelada',
 }
 const formatMonthShort = (month: string) => {
   const [year, value] = month.split('-').map(Number)
@@ -39,6 +49,10 @@ interface PlanningScreenProps {
   onEditBudget: (budgetId: string) => void
   onEditRecurrence: (recurrenceId: string) => void
   onSelectCommitment: (commitment: Pick<PlanningCommitment, 'sourceId' | 'sourceType'>) => void
+  onMaterializeOccurrence?: (recurrenceId: string, scheduledDate: string) => void
+  onSkipOccurrence?: (recurrenceId: string, scheduledDate: string) => void
+  onCancelOccurrence?: (recurrenceId: string, scheduledDate: string, reason: string) => void
+  onSelectTransaction?: (txId: string) => void
 }
 
 function buildCurveGeometry(values: readonly number[]): {
@@ -82,10 +96,16 @@ export function PlanningScreen({
   onEditBudget,
   onEditRecurrence,
   onSelectCommitment,
+  onMaterializeOccurrence,
+  onSkipOccurrence,
+  onCancelOccurrence,
+  onSelectTransaction,
 }: PlanningScreenProps) {
-  const { summary, projection3m: monthlyProjection3m, projection6m: monthlyProjection6m, projection12m: monthlyProjection12m, dailyProjection, goals, reserves, recurrences } = readModel
+  const { summary, projection3m: monthlyProjection3m, projection6m: monthlyProjection6m, projection12m: monthlyProjection12m, dailyProjection, goals, reserves, recurrences, recurrenceOccurrences } = readModel
   const [granularity, setGranularity] = useState<'monthly' | 'daily'>('monthly')
   const [horizon, setHorizon] = useState<'3m' | '6m' | '12m'>('3m')
+  const [cancellingOccKey, setCancellingOccKey] = useState<string | null>(null)
+  const [cancelOccReason, setCancelOccReason] = useState('')
 
   const activeSeries =
     horizon === '3m'
@@ -505,6 +525,130 @@ export function PlanningScreen({
                   </div>
                 </button>
               ))}
+            </div>
+          </section>
+        ) : null}
+
+        {recurrenceOccurrences.length > 0 ? (
+          <section aria-label="Ocorrências do mês">
+            <div className="section-head">
+              <h2 className="section-head__title">
+                {`Ocorrências do mês (${recurrenceOccurrences.length})`}
+              </h2>
+            </div>
+
+            <div className="inset-group">
+              {recurrenceOccurrences.map((occ) => {
+                const rowKey = `${occ.recurrenceId}:${occ.occurrenceKey}`
+                const isCancelling = cancellingOccKey === rowKey
+                const statusLabel = OCCURRENCE_STATUS_LABELS[occ.status] ?? occ.status
+                return (
+                  <div key={rowKey} className="inset-row inset-row--static">
+                    <div className="inset-row__center">
+                      <span className="inset-row__title">{occ.description}</span>
+                      <span className="inset-row__sub">
+                        {`${formatShortDatePtBR(occ.scheduledDate)} · ${statusLabel}`}
+                      </span>
+
+                      {occ.status === 'scheduled' &&
+                      (onMaterializeOccurrence || onSkipOccurrence || onCancelOccurrence) ? (
+                        <div className="inline-row">
+                          {onMaterializeOccurrence ? (
+                            <button
+                              id={`plan-occ-materialize-btn-${occ.recurrenceId}-${occ.occurrenceKey}`}
+                              type="button"
+                              className="workspace-mini-btn"
+                              onClick={() =>
+                                onMaterializeOccurrence(occ.recurrenceId, occ.scheduledDate)
+                              }
+                            >
+                              <CheckCircle2 size={11} aria-hidden="true" />
+                              <span>Confirmar</span>
+                            </button>
+                          ) : null}
+                          {onSkipOccurrence ? (
+                            <button
+                              id={`plan-occ-skip-btn-${occ.recurrenceId}-${occ.occurrenceKey}`}
+                              type="button"
+                              className="workspace-mini-btn"
+                              onClick={() =>
+                                onSkipOccurrence(occ.recurrenceId, occ.scheduledDate)
+                              }
+                            >
+                              <SkipForward size={11} aria-hidden="true" />
+                              <span>Ignorar</span>
+                            </button>
+                          ) : null}
+                          {onCancelOccurrence ? (
+                            <button
+                              id={`plan-occ-cancel-btn-${occ.recurrenceId}-${occ.occurrenceKey}`}
+                              type="button"
+                              className="workspace-mini-btn"
+                              onClick={() => {
+                                setCancellingOccKey(isCancelling ? null : rowKey)
+                                setCancelOccReason('')
+                              }}
+                            >
+                              <Ban size={11} aria-hidden="true" />
+                              <span>Cancelar</span>
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {occ.status === 'materialized' &&
+                      occ.materializedEntityId &&
+                      onSelectTransaction ? (
+                        <div className="inline-row">
+                          <button
+                            type="button"
+                            className="workspace-mini-btn"
+                            onClick={() => onSelectTransaction(occ.materializedEntityId!)}
+                          >
+                            <span>Abrir lançamento</span>
+                          </button>
+                        </div>
+                      ) : null}
+
+                      {isCancelling && onCancelOccurrence ? (
+                        <div className="settings-group">
+                          <InputField
+                            id={`plan-occ-cancel-reason-${occ.recurrenceId}-${occ.occurrenceKey}`}
+                            label="Motivo do cancelamento"
+                            placeholder="Ex: Serviço suspenso neste mês"
+                            value={cancelOccReason}
+                            onChange={(e) => setCancelOccReason(e.target.value)}
+                          />
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => {
+                              if (!cancelOccReason.trim()) return
+                              onCancelOccurrence(
+                                occ.recurrenceId,
+                                occ.scheduledDate,
+                                cancelOccReason.trim(),
+                              )
+                              setCancellingOccKey(null)
+                              setCancelOccReason('')
+                            }}
+                          >
+                            Confirmar cancelamento
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="inset-row__right">
+                      <span
+                        className={`inset-row__amount ${occ.kind === 'income' ? 'inset-row__amount--positive' : ''}`.trim()}
+                      >
+                        {`${occ.kind === 'income' ? '+' : '-'}${formatBRL(occ.amountCents, privacyHidden)}`}
+                      </span>
+                      <span className="inset-row__tag">{statusLabel}</span>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           </section>
         ) : null}

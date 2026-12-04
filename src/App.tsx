@@ -15,6 +15,7 @@ import type {
   SaveTransactionPayload,
 } from './app/sheets/FinancialKeypadSheet'
 import { FinancialKeypadSheet } from './app/sheets/FinancialKeypadSheet'
+import { LoanSheet } from './app/sheets/LoanSheet'
 import type { PlanningItemKind } from './app/sheets/PlanningFormSheet'
 import { PlanningFormSheet } from './app/sheets/PlanningFormSheet'
 import { TransactionDetailSheet } from './app/sheets/TransactionDetailSheet'
@@ -32,6 +33,7 @@ import { buildAnalysisReadModel } from './application/queries/buildAnalysisReadM
 import { projectBenefitActivity } from './application/queries/projectBenefitActivity'
 import {
   executeFinancialKeypadCommandForSession,
+  executeMovementCorrectionCommandForSession,
   cancelFinancialMovementForSession,
   addFinancialSettlementForSession,
   type FinancialKeypadCommandInput,
@@ -41,21 +43,20 @@ import {
   executeCreditCardCommandForSession,
   executeBenefitCommandForSession,
   executePlanningCommandForSession,
+  executeLoanCommandForSession,
 } from './application/commands/financeAdministrationCommands'
-import {
-  pauseRecurrence,
-  resumeRecurrence,
-  createExpense,
-  addExpensePayment,
-  type CreateAccountInput,
-  type CreateCreditCardInput,
-} from './core/finance'
 import { buildTransactionDetailReadModel } from './application/queries/buildTransactionDetailReadModel'
 import type {
+  AddLoanRepaymentInput,
+  CardAdjustmentKind,
+  CreateAccountInput,
+  CreateCreditCardInput,
   CreateGoalInput,
+  CreateLoanInput,
   CreateOrganizationalReserveInput,
   CreateRecurrenceInput,
   Goal,
+  InvoiceCycleStatus,
   MonthlyBudget,
   OrganizationalReserve,
   RecurrenceSeries,
@@ -140,6 +141,8 @@ export function App() {
     null,
   )
   const [detailBenefitId, setDetailBenefitId] = useState<string | null>(null)
+  const [loanSheetOpen, setLoanSheetOpen] = useState(false)
+  const [selectedLoanId, setSelectedLoanId] = useState<string | null>(null)
 
   const [planningSheetOpen, setPlanningSheetOpen] = useState(false)
   const [planningSheetKind, setPlanningSheetKind] =
@@ -155,8 +158,10 @@ export function App() {
   const selectedMonth =
     CALENDAR_PERIODS[monthIndex]?.id ?? DEFAULT_SELECTED_MONTH
 
-  const referenceDate = new Date()
-  const referenceToday = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}-${String(referenceDate.getDate()).padStart(2, '0')}`
+  const referenceToday = useMemo(() => {
+    const referenceDate = new Date()
+    return `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}-${String(referenceDate.getDate()).padStart(2, '0')}`
+  }, [])
 
   const resolvedTheme: ResolvedTheme =
     themeMode === 'auto'
@@ -211,28 +216,28 @@ export function App() {
   // All financial totals and projections are calculated by the Finance Core.
   const dashboard = useMemo(
     () => buildLedgerDashboardReadModel(activeLedger, selectedMonth, referenceToday),
-    [activeLedger, selectedMonth],
+    [activeLedger, selectedMonth, referenceToday],
   )
   const summary = dashboard.summary
   const accountsReadModel = useMemo(
     () => buildAccountsReadModel(activeLedger, selectedMonth, referenceToday),
-    [activeLedger, selectedMonth],
+    [activeLedger, selectedMonth, referenceToday],
   )
   const transactionsReadModel = useMemo(
     () => buildTransactionsReadModel(activeLedger, referenceToday, selectedMonth),
-    [activeLedger, selectedMonth],
+    [activeLedger, selectedMonth, referenceToday],
   )
   const planningReadModel = useMemo(
     () => buildPlanningReadModel(activeLedger, selectedMonth, referenceToday),
-    [activeLedger, selectedMonth],
+    [activeLedger, selectedMonth, referenceToday],
   )
   const overviewReadModel = useMemo(
     () => buildOverviewReadModel(activeLedger, selectedMonth, referenceToday),
-    [activeLedger, selectedMonth],
+    [activeLedger, selectedMonth, referenceToday],
   )
   const analysisReadModel = useMemo(
     () => buildAnalysisReadModel(activeLedger, selectedMonth, referenceToday),
-    [activeLedger, selectedMonth],
+    [activeLedger, selectedMonth, referenceToday],
   )
   const detailTx = detailTxId
     ? buildTransactionDetailReadModel(activeLedger, detailTxId, referenceToday)
@@ -247,6 +252,9 @@ export function App() {
     setFinanceSession(current => selectFinanceWorkspaceMode(current, mode))
     setDetailTxId(null)
     setPayingInvoiceCardId(null)
+    setDetailBenefitId(null)
+    setLoanSheetOpen(false)
+    setSelectedLoanId(null)
     setToastMessage(mode === 'demo'
       ? 'Exibindo dados demonstrativos (isolados em memória)'
       : 'Minha sessão própria temporária')
@@ -256,6 +264,9 @@ export function App() {
     setFinanceSession(current => resetFinanceWorkspace(current))
     setDetailTxId(null)
     setPayingInvoiceCardId(null)
+    setDetailBenefitId(null)
+    setLoanSheetOpen(false)
+    setSelectedLoanId(null)
     setToastMessage(workspaceMode === 'demo'
       ? 'Dados demonstrativos restaurados'
       : 'Minha sessão limpa e reiniciada em memória')
@@ -380,6 +391,70 @@ export function App() {
     if (commitTransition(transition)) setToastMessage('Pagamento da fatura registrado no Core')
   }
 
+  const handleAdjustAccountBalance = (payload: {
+    accountId: string
+    targetBalanceCents: number
+    eventDate: string
+    reason: string
+    expectedPreviousBalanceCents?: number
+  }): boolean => {
+    const transition = executeAccountCommandForSession(financeSession, {
+      type: 'adjust-balance',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Ajuste manual de saldo registrado')
+    return ok
+  }
+
+  const handleSetInvoiceCycleStatus = (
+    cardId: string,
+    invoiceMonth: string,
+    status: InvoiceCycleStatus,
+  ): boolean => {
+    const transition = executeCreditCardCommandForSession(financeSession, {
+      type: 'set-cycle-status',
+      input: { cardId, invoiceMonth, status },
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) {
+      setToastMessage(status === 'closed' ? 'Ciclo da fatura fechado' : 'Ciclo da fatura reaberto')
+    }
+    return ok
+  }
+
+  const handleAddCardAdjustment = (payload: {
+    cardId: string
+    invoiceMonth: string
+    kind: CardAdjustmentKind
+    amountCents: number
+    eventDate: string
+    description: string
+  }): boolean => {
+    const transition = executeCreditCardCommandForSession(financeSession, {
+      type: 'add-adjustment',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Ajuste registrado na fatura')
+    return ok
+  }
+
+  const handleRecordInvoiceReconciliation = (payload: {
+    cardId: string
+    invoiceMonth: string
+    discrepancyCents: number
+    note?: string
+  }): boolean => {
+    const transition = executeCreditCardCommandForSession(financeSession, {
+      type: 'reconcile-invoice',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Conciliação de fatura registrada')
+    return ok
+  }
+
   // --- Planning commands ---
   const resetPlanningEdit = () => {
     setEditingRecurrence(null)
@@ -407,13 +482,41 @@ export function App() {
   const handleToggleRecurrencePause = (recId: string) => {
     const current = activeLedger.recurrences.find(item => item.id === recId)
     if (!current) return
-    const outcome = current.status === 'paused'
-      ? resumeRecurrence(activeLedger, { recurrenceId: recId }, createOperationContext())
-      : pauseRecurrence(activeLedger, { recurrenceId: recId }, createOperationContext())
-    const transition = { ok: outcome.ok, state: outcome.ok
-      ? (workspaceMode === 'demo' ? { ...financeSession, demoLedger: outcome.nextState } : { ...financeSession, userLedger: outcome.nextState })
-      : financeSession, result: outcome.ok ? outcome.result : undefined, errors: outcome.ok ? undefined : outcome.errors }
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      current.status === 'paused'
+        ? { type: 'resume-recurrence', input: { recurrenceId: recId } }
+        : { type: 'pause-recurrence', input: { recurrenceId: recId } },
+      createOperationContext(),
+    )
     if (commitTransition(transition)) setToastMessage('Estado da recorrência atualizado')
+  }
+
+  const handleMaterializeOccurrence = (recurrenceId: string, scheduledDate: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      { type: 'materialize-occurrence', input: { recurrenceId, scheduledDate } },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage('Ocorrência confirmada e lançamento gerado')
+  }
+
+  const handleSkipOccurrence = (recurrenceId: string, scheduledDate: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      { type: 'skip-occurrence', input: { recurrenceId, scheduledDate } },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage('Ocorrência ignorada neste ciclo')
+  }
+
+  const handleCancelOccurrence = (recurrenceId: string, scheduledDate: string, reason: string) => {
+    const transition = executePlanningCommandForSession(
+      financeSession,
+      { type: 'cancel-occurrence', input: { recurrenceId, scheduledDate, reason } },
+      createOperationContext(),
+    )
+    if (commitTransition(transition)) setToastMessage('Ocorrência cancelada; histórico preservado')
   }
 
   const handleSaveGoal = (item: CreateGoalInput, editingId?: string) => {
@@ -464,11 +567,10 @@ export function App() {
 
   const handleDeletePlanningItem = (kind: PlanningItemKind, id: string) => {
     if (kind === 'recurrence') {
-      const outcome = pauseRecurrence(activeLedger, { recurrenceId: id, reason: 'Pausada pela interface' }, createOperationContext())
-      if (outcome.ok) setFinanceSession(current => current.mode === 'demo'
-        ? { ...current, demoLedger: outcome.nextState }
-        : { ...current, userLedger: outcome.nextState })
-      else setToastMessage(outcome.errors.map(item => item.message).join(' · '))
+      const transition = executePlanningCommandForSession(financeSession, {
+        type: 'pause-recurrence', input: { recurrenceId: id, reason: 'Pausada pela interface' },
+      }, createOperationContext())
+      if (commitTransition(transition)) setToastMessage('Recorrência pausada pela interface')
       return
     }
     if (kind === 'goal') {
@@ -506,35 +608,212 @@ export function App() {
       if (commitTransition(transition)) setToastMessage('Crédito registrado no subledger de benefícios')
       return
     }
-    const ctx = createOperationContext()
-    const created = createExpense(activeLedger, {
-      description: payload.title, amountCents: payload.amountCents,
-      eventDate: payload.date, dueDate: payload.date, categoryId: payload.category,
-    }, ctx)
-    if (!created.ok) {
-      setToastMessage(created.errors.map(item => item.message).join(' · '))
-      return
+    const transition = executeBenefitCommandForSession(financeSession, {
+      type: 'usage',
+      input: {
+        benefitAccountId: payload.benefitId,
+        title: payload.title,
+        amountCents: payload.amountCents,
+        eventDate: payload.date,
+        categoryId: payload.category,
+      },
+    }, createOperationContext())
+    if (commitTransition(transition)) setToastMessage('Consumo registrado no subledger de benefícios')
+  }
+
+  const handleAdjustBenefitBalance = (payload: {
+    benefitAccountId: string
+    deltaCents: number
+    eventDate: string
+    description: string
+    reason: string
+  }): boolean => {
+    const transition = executeBenefitCommandForSession(financeSession, {
+      type: 'adjust',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Ajuste manual de benefício registrado')
+    return ok
+  }
+
+  const handleCloseBenefitCycle = (payload: {
+    benefitAccountId: string
+    cycleMonth: string
+    reason?: string
+  }): boolean => {
+    const transition = executeBenefitCommandForSession(financeSession, {
+      type: 'close-cycle',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Ciclo de benefício fechado')
+    return ok
+  }
+
+  // --- Loans ---
+  const handleCreateLoan = (input: CreateLoanInput): boolean => {
+    const transition = executeLoanCommandForSession(financeSession, {
+      type: 'create',
+      input,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Empréstimo registrado no Core')
+    return ok
+  }
+
+  const handleAddLoanRepayment = (input: AddLoanRepaymentInput): boolean => {
+    const transition = executeLoanCommandForSession(financeSession, {
+      type: 'add-repayment',
+      input,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Parcela de empréstimo registrada')
+    return ok
+  }
+
+  // --- Movement corrections (reversals, refunds, compensations, cycle move, overdue review) ---
+  const handleReverseMovement = (payload: {
+    kind: 'expense' | 'income' | 'transfer'
+    entityId: string
+    reversalDate: string
+    reason: string
+  }): boolean => {
+    const command = payload.kind === 'expense'
+      ? { type: 'reverse-expense' as const, input: { expenseId: payload.entityId, reversalDate: payload.reversalDate, reason: payload.reason } }
+      : payload.kind === 'income'
+        ? { type: 'reverse-income' as const, input: { incomeId: payload.entityId, reversalDate: payload.reversalDate, reason: payload.reason } }
+        : { type: 'reverse-transfer' as const, input: { transferId: payload.entityId, reversalDate: payload.reversalDate, reason: payload.reason } }
+    const transition = executeMovementCorrectionCommandForSession(financeSession, command, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Movimentação estornada; histórico preservado')
+    return ok
+  }
+
+  const handleReverseSettlement = (payload: {
+    settlementId: string
+    reversalDate: string
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'reverse-settlement',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Liquidação estornada no histórico')
+    return ok
+  }
+
+  const handleCreateRefund = (payload: {
+    targetType: 'expense' | 'card_purchase'
+    targetId: string
+    amountCents: number
+    eventDate: string
+    destination:
+      | { type: 'account'; accountId: string }
+      | { type: 'card_credit'; cardId: string; invoiceMonth: string }
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'create-refund',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Reembolso registrado no Core')
+    return ok
+  }
+
+  const handleReverseRefund = (payload: {
+    refundId: string
+    reversalDate: string
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'reverse-refund',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Reembolso estornado no Core')
+    return ok
+  }
+
+  const handleCompensateTransfer = (payload: {
+    transferId: string
+    amountCents: number
+    effectiveDate: string
+    originAccountId: string
+    destinationAccountId: string
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'compensate-transfer',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Compensação de transferência registrada')
+    return ok
+  }
+
+  const handleCompensateSettlement = (payload: {
+    settlementId: string
+    amountCents: number
+    effectiveDate: string
+    accountId: string
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'compensate-settlement',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Compensação de liquidação registrada')
+    return ok
+  }
+
+  const handleMoveCardPurchaseCycle = (payload: {
+    purchaseId: string
+    invoiceMonth: string
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'move-card-purchase-cycle',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) setToastMessage('Compra movida para o ciclo informado')
+    return ok
+  }
+
+  const handleReviewOverdueIncome = (payload: {
+    incomeId: string
+    action: 'rescheduled' | 'dismissed'
+    newExpectedDate?: string
+    reason: string
+  }): boolean => {
+    const transition = executeMovementCorrectionCommandForSession(financeSession, {
+      type: 'review-overdue-income',
+      input: payload,
+    }, createOperationContext())
+    const ok = commitTransition(transition)
+    if (ok) {
+      setToastMessage(payload.action === 'rescheduled' ? 'Receita reagendada' : 'Receita vencida dispensada')
     }
-    const paid = addExpensePayment(created.nextState, {
-      obligationId: created.result.id, amountCents: payload.amountCents,
-      date: payload.date, source: { type: 'account', accountId: payload.benefitId },
-    }, ctx)
-    if (!paid.ok) {
-      setToastMessage(paid.errors.map(item => item.message).join(' · '))
-      return
-    }
-    setFinanceSession(current => current.mode === 'demo'
-      ? { ...current, demoLedger: paid.nextState }
-      : { ...current, userLedger: paid.nextState })
-    setToastMessage('Consumo registrado no subledger de benefícios')
+    return ok
   }
 
   const detailBenefit: Account | null = detailBenefitId
     ? (activeLedger.accounts.find((account) => account.id === detailBenefitId && account.group === 'benefit' && account.status === 'active') ?? null)
     : null
-  const detailBenefitBalanceCents = detailBenefit
-    ? (accountsReadModel.accounts.find((account) => account.id === detailBenefit.id)?.currentBalanceCents ?? 0)
-    : 0
+  const detailBenefitReadModelItem = detailBenefit
+    ? accountsReadModel.accounts.find((account) => account.id === detailBenefit.id)
+    : undefined
+  const detailBenefitBalanceCents = detailBenefitReadModelItem?.currentBalanceCents ?? 0
+  const editingAccountReadModelItem = editingAccount
+    ? accountsReadModel.accounts.find((account) => account.id === editingAccount.id)
+    : undefined
+  const selectedLoan = selectedLoanId
+    ? (accountsReadModel.loans.find((loan) => loan.id === selectedLoanId) ?? null)
+    : null
 
   const defaultEventDate = referenceToday
 
@@ -554,28 +833,6 @@ export function App() {
         setPlanningSheetKind('recurrence')
         setPlanningSheetOpen(true)
       }
-    }
-  }
-
-  const handleSelectPlanningCommitment = (commitment: { sourceId: string; sourceType: 'expense' | 'invoice' | 'recurrence' }) => {
-    if (commitment.sourceType === 'expense') {
-      setDetailTxId(commitment.sourceId)
-      return
-    }
-    if (commitment.sourceType === 'invoice') {
-      setPayingInvoiceCardId(commitment.sourceId)
-      return
-    }
-    const recurrence = activeLedger.recurrences.find(item => item.id === commitment.sourceId)
-    if (!recurrence) {
-      setToastMessage('A edição desta frequência será migrada na etapa 1.7.5.')
-      return
-    }
-    if (recurrence) {
-      resetPlanningEdit()
-      setEditingRecurrence(recurrence)
-      setPlanningSheetKind('recurrence')
-      setPlanningSheetOpen(true)
     }
   }
 
@@ -641,6 +898,14 @@ export function App() {
             }}
             onDelete={handleDeleteTransaction}
             onAddSettlement={handleAddSettlement}
+            onReverseMovement={handleReverseMovement}
+            onReverseSettlement={handleReverseSettlement}
+            onCreateRefund={handleCreateRefund}
+            onReverseRefund={handleReverseRefund}
+            onCompensateTransfer={handleCompensateTransfer}
+            onCompensateSettlement={handleCompensateSettlement}
+            onMoveCardPurchaseCycle={handleMoveCardPurchaseCycle}
+            onReviewOverdueIncome={handleReviewOverdueIncome}
           />
 
           <BenefitDetailSheet
@@ -648,6 +913,7 @@ export function App() {
             benefit={detailBenefit}
             currentBalanceCents={detailBenefitBalanceCents}
             benefitActivity={detailBenefitId ? projectBenefitActivity(activeLedger, detailBenefitId) : []}
+            cycleClosures={detailBenefitReadModelItem?.benefitCycleClosures ?? []}
             privacyHidden={privacyHidden}
             defaultDate={defaultEventDate}
             onClose={() => setDetailBenefitId(null)}
@@ -661,6 +927,8 @@ export function App() {
             }}
             onSelectTransaction={(expenseId) => setDetailTxId(expenseId)}
             onRegisterBenefitMovement={handleRegisterBenefitMovement}
+            onAdjustBenefitBalance={handleAdjustBenefitBalance}
+            onCloseBenefitCycle={handleCloseBenefitCycle}
           />
 
           <AccountFormSheet
@@ -668,6 +936,8 @@ export function App() {
             open={accountSheetOpen}
             initialKind={accountSheetKind}
             editingAccount={editingAccount}
+            editingAccountBalanceCents={editingAccountReadModelItem?.currentBalanceCents ?? 0}
+            editingAccountAdjustments={editingAccountReadModelItem?.balanceAdjustments ?? []}
             editingCard={editingCard}
             defaultDate={defaultEventDate}
             onClose={() => {
@@ -684,6 +954,7 @@ export function App() {
               handleDeleteAccount(accountId)
             }}
             onDeleteCard={handleDeleteCard}
+            onAdjustAccountBalance={handleAdjustAccountBalance}
           />
 
           <PayInvoiceSheet
@@ -693,6 +964,24 @@ export function App() {
             defaultDate={defaultEventDate}
             onClose={() => setPayingInvoiceCardId(null)}
             onPayInvoice={handlePayInvoice}
+            onSetInvoiceCycleStatus={handleSetInvoiceCycleStatus}
+            onAddCardAdjustment={handleAddCardAdjustment}
+            onRecordInvoiceReconciliation={handleRecordInvoiceReconciliation}
+          />
+
+          <LoanSheet
+            key={`${selectedLoan?.id ?? 'new-loan'}-${String(loanSheetOpen || Boolean(selectedLoan))}`}
+            open={loanSheetOpen || Boolean(selectedLoan)}
+            loan={selectedLoan}
+            accounts={accountsReadModel.accounts}
+            privacyHidden={privacyHidden}
+            defaultDate={defaultEventDate}
+            onClose={() => {
+              setLoanSheetOpen(false)
+              setSelectedLoanId(null)
+            }}
+            onCreateLoan={handleCreateLoan}
+            onAddRepayment={handleAddLoanRepayment}
           />
 
           <PlanningFormSheet
@@ -728,14 +1017,8 @@ export function App() {
             onClose={() => setActiveSheet(null)}
             onChangeThemeMode={setThemeMode}
             onChangeViewportMode={setViewportMode}
-            onChangeWorkspaceMode={(mode) => {
-              setDetailBenefitId(null)
-              handleChangeWorkspaceMode(mode)
-            }}
-            onResetSession={() => {
-              setDetailBenefitId(null)
-              handleResetSession()
-            }}
+            onChangeWorkspaceMode={handleChangeWorkspaceMode}
+            onResetSession={handleResetSession}
             onTogglePrivacy={() => setPrivacyHidden((prev) => !prev)}
             onToggleReducedEffects={() => setReducedEffects((prev) => !prev)}
             onSelectCommitment={handleSelectCommitment}
@@ -773,6 +1056,10 @@ export function App() {
           transactions={transactionsReadModel.transactions}
           recurrences={transactionsReadModel.recurrences}
           summary={transactionsReadModel.summary}
+          scheduledOccurrences={transactionsReadModel.scheduledOccurrences}
+          occurrenceHistory={transactionsReadModel.occurrenceHistory}
+          overdueIncomes={transactionsReadModel.overdueIncomes}
+          historyEvents={transactionsReadModel.historyEvents}
           onPrevMonth={() => setMonthIndex((prev) => Math.max(0, prev - 1))}
           onNextMonth={() =>
             setMonthIndex((prev) =>
@@ -791,6 +1078,9 @@ export function App() {
             setPlanningSheetOpen(true)
           }}
           onToggleRecurrencePause={handleToggleRecurrencePause}
+          onMaterializeOccurrence={handleMaterializeOccurrence}
+          onSkipOccurrence={handleSkipOccurrence}
+          onCancelOccurrence={handleCancelOccurrence}
         />
       ) : null}
 
@@ -818,6 +1108,14 @@ export function App() {
             setAccountSheetOpen(true)
           }}
           onPayInvoice={(cardId) => setPayingInvoiceCardId(cardId)}
+          onOpenNewLoan={() => {
+            setSelectedLoanId(null)
+            setLoanSheetOpen(true)
+          }}
+          onSelectLoan={(loanId) => {
+            setLoanSheetOpen(false)
+            setSelectedLoanId(loanId)
+          }}
         />
       ) : null}
 
@@ -859,7 +1157,11 @@ export function App() {
             setPlanningSheetKind('recurrence')
             setPlanningSheetOpen(true)
           }}
-          onSelectCommitment={handleSelectPlanningCommitment}
+          onSelectCommitment={handleSelectCommitment}
+          onMaterializeOccurrence={handleMaterializeOccurrence}
+          onSkipOccurrence={handleSkipOccurrence}
+          onCancelOccurrence={handleCancelOccurrence}
+          onSelectTransaction={(txId) => setDetailTxId(txId)}
         />
       ) : null}
 

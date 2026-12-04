@@ -74,7 +74,7 @@ export function buildAnalysisReadModel(ledger: FinanceLedgerState, selectedMonth
       availableBalanceCents: overview.availableBalanceCents,
       hasAnyFinancialData: ledger.accounts.length+ledger.cards.length+ledger.expenses.length+
         ledger.incomes.length+ledger.transfers.length+ledger.cardPurchases.length+
-        ledger.recurrences.length+ledger.goals.length+ledger.reserves.length+ledger.budgets.length > 0,
+        ledger.recurrences.length+ledger.goals.length+ledger.reserves.length+ledger.budgets.length+ledger.loans.length > 0,
     },
   }
 }
