@@ -392,7 +392,6 @@ export function TransactionsScreen({
               <div className="inset-group">
                 {group.items.map((tx) => {
                   const status = tx.status
-                  const settled = tx.settledAmountCents
                   const isIncome = tx.kind === 'income'
                   const isTransfer =
                     tx.kind === 'transfer' || tx.kind === 'invoice_payment'
