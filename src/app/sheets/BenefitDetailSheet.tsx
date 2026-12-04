@@ -105,7 +105,7 @@ export function BenefitDetailSheet({
           : `Utilização ${benefitType}`),
       amountCents,
       date,
-      category: activeOperation === 'credit' ? 'work' : category,
+      category,
     })
     setActiveOperation(null)
     setAmountCents(0)
