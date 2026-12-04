@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyLedgerState } from '../core/finance'
-import type { FinancialKeypadCommandInput } from '../commands/financialKeypadCommands'
+import type { FinancialKeypadCommandInput } from '../application/commands/financialKeypadCommands'
 import {
   addFinancialSettlement,
   executeFinancialKeypadCommand,
   executeFinancialKeypadCommandForSession,
-} from '../commands/financialKeypadCommands'
+} from '../application/commands/financialKeypadCommands'
 import {
   createFinanceSessionState,
   selectFinanceWorkspaceMode,
-} from '../session/financeSessionState'
+} from '../application/session/financeSessionState'
 
 function context() {
   let id = 0
